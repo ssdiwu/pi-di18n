@@ -4,13 +4,13 @@
 
 ## 当前状态（2026-11-29）
 
-**0.2.5 已定版待发布**：4 个本地 commit（9c64610 / e832db9 / bb15325 / e1a8436），版本号与中文 CHANGELOG 已定版；push、tag `v0.2.5`、英文 CHANGELOG 同步与 `npm publish` 待 507 二次确认后执行。
+**0.2.5 已发布**（tag `v0.2.5`，2026-11-29）：版本号、中英两份 CHANGELOG 已定版并随 npm 包发布。
 
 本批（语义层桥 + 按键名源头翻译，详见 [0.2.5 段](#025-语义层桥--按键名源头翻译2026-11-29)与 [验证记录](doc/references/semantic-bridge-2026-11-29.md)）：TUI 动态文案改走「按键名源头翻译（theme.fg，仅 dim 色）→ 语义句型模板（semantic-bridge.json → `pi.tui.*` → registry.t()）」两层，exact 整句包降级为兼容层不再新增词条；随 Pi 1.7 删除 2 条无消费者片段键。架构决策见 [ADR 0005](doc/决策档案/0005-TUI文案翻译走按键名源头与语义句型两层.md)。
 
 **验证**：`npm test` 35 文件 238/238；词典对齐 8 包通过；`npm pack` 清单核对通过；标准冒烟 `tui-smoke.py` 3/3。真实 TUI 双版本通过——Pi 1.7.0（bundle）与 Pi 1.6.0（dist，bundle/cli.js 入口）`/lang probe` 均 12 个 probe 点全部 matched、零 unsafe、`semantic-bridge`（13 templates）与 `theme.fg` 各命中翻译；自定义键位（cancel→ctrl+x）真机验证译文自动跟随（`enter 保存 · ctrl+x 取消`）。
 
-**待办**：无阻塞项。执行 push/tag/英文 CHANGELOG/npm publish 等待 507 二次确认。
+**待办**：无阻塞项。
 
 ## 0.2.5 语义层桥 + 按键名源头翻译（2026-11-29）
 

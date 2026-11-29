@@ -4,6 +4,17 @@ This project follows the basic format of [Keep a Changelog](https://keepachangel
 
 For new releases, use headings in the format `## [x.y.z] - YYYY-MM-DD`. When an entry can be linked unambiguously to a GitHub issue, append `(#xx)`. Historical entries keep their original heading format.
 
+## [0.2.5] - 2026-11-29
+
+### Added
+- Semantic bridge for templated TUI lines: status, warning, error and hint lines are matched against English templates and translated through the locale bundle, so new copy no longer has to be copied into every exact pack. Thirteen templates cover the compaction/running status family, exit codes, truncated-output notes, the startup-help hint, the session-list empty states and the settings submenu select/back hint.
+- Key names in keybinding hints are now localized at the source: `Esc`, `↑↓←→`, `PageUp` etc. are translated segment by segment, so hints stay correct after a keybinding is renamed or remapped by the user.
+
+### Fixed
+- Fixed TUI lines wrapped in `theme.fg()` ANSI styling failing the semantic bridge and falling back to a half-translated sentence.
+- Fixed indented hint lines (such as the session selector's "No sessions in current folder") failing whole-line translation for the same reason.
+- Removed the ` to change` and `Enter/Space to change` exact fragments, which Pi 1.7 no longer renders and which corrupted unrelated sentences.
+
 ## [0.2.4] - 2026-11-25
 
 - Localizes command descriptions in Pi 1.6.0 autocomplete and Anthropic tool definitions added during a session.
