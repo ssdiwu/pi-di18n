@@ -35,6 +35,8 @@ type HackState = {
 		showSelector?: any;
 		// Original built-in slash command descriptions (by name)
 		slashDescs?: Record<string, string | undefined>;
+		// Object whose `fg` method was patched by patchThemeFg (instance/prototype)
+		themeFgTarget?: any;
 	};
 };
 
@@ -204,6 +206,7 @@ const RUNTIME_CHUNK_MARKERS: Record<string, string> = {
 	"modes/interactive/interactive-mode.js": "InteractiveMode",
 	"modes/interactive/components/login-dialog.js": "LoginDialogComponent",
 	"modes/interactive/components/settings-selector.js": "SettingsSelectorComponent",
+	"modes/interactive/theme/theme.js": "theme",
 };
 
 let runtimeChunkPromise: Promise<any | undefined> | undefined;
@@ -229,6 +232,105 @@ function loadPiRuntimeChunk(distDir: string): Promise<any | undefined> {
 		})().catch(() => undefined);
 	}
 	return runtimeChunkPromise;
+}
+
+// ---------------------------------------------------------------------------
+// theme.fg resolution
+//
+// `theme` is exported from its own bundle chunk (Pi 1.6/1.7), not the chunk
+// that holds InteractiveMode. Locate it by its named export and verify the
+// interactive chunk imports `theme` from that same file before patching —
+// otherwise we would patch a dead copy that the running TUI never reads.
+// In dist layout Node's ESM module cache gives us the running instance for
+// the same resolved file URL.
+// ---------------------------------------------------------------------------
+const THEME_EXPORT_PATH = "modes/interactive/theme/theme.js";
+const THEME_GLOBAL_SYMBOLS = [
+	"@earendil-works/pi-coding-agent:theme",
+	"@mariozechner/pi-coding-agent:theme",
+] as const;
+
+function isThemeLike(value: any): boolean {
+	try {
+		return !!value && ["fg", "bg", "bold", "italic"].every((name) => typeof value[name] === "function");
+	} catch {
+		return false; // uninitialized `theme` Proxy throws on property access
+	}
+}
+
+function getBackingThemeInstance(): any {
+	for (const symbol of THEME_GLOBAL_SYMBOLS) {
+		try {
+			const instance = (globalThis as any)[Symbol.for(symbol)];
+			if (isThemeLike(instance)) return instance;
+		} catch {
+			// ignore
+		}
+	}
+	return null;
+}
+
+type ThemeRuntime = { theme: any; ThemeClass: any; file?: string };
+
+let themeRuntimePromise: Promise<ThemeRuntime | undefined> | undefined;
+
+async function loadThemeRuntime(distDir: string): Promise<ThemeRuntime | undefined> {
+	if (!themeRuntimePromise) {
+		themeRuntimePromise = (async () => {
+			const chunksDir = join(distDir, "bundle", "chunks");
+			if (!existsSync(chunksDir)) return undefined; // pre-bundle Pi: dist path is live
+			const exportName = RUNTIME_CHUNK_MARKERS[THEME_EXPORT_PATH] ?? "theme";
+			for (const file of readdirSync(chunksDir).sort()) {
+				if (!file.endsWith(".js")) continue;
+				const abs = join(chunksDir, file);
+				try {
+					const text = readFileSync(abs, "utf8");
+					const exports = /export\s*\{([^}]*)\}\s*;?\s*$/.exec(text)?.[1];
+					if (!exports?.split(",").some((name) => name.trim() === exportName)) continue;
+					const mod = await import(pathToFileURL(abs).href);
+					const ThemeClass = mod?.Theme;
+					if (!ThemeClass?.prototype?.fg && !isThemeLike(mod?.[exportName])) continue;
+					return { theme: mod?.[exportName], ThemeClass, file };
+				} catch {
+					// Try the next candidate chunk.
+				}
+			}
+			return undefined;
+		})().catch(() => undefined);
+	}
+	return themeRuntimePromise;
+}
+
+function interactiveChunkImportsThemeFile(distDir: string, file: string): boolean {
+	try {
+		const chunksDir = join(distDir, "bundle", "chunks");
+		const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const pattern = new RegExp(`import\\{[^}]*\\btheme\\b[^}]*\\}from"\\.\\/${escaped}"`);
+		for (const name of readdirSync(chunksDir)) {
+			if (!name.endsWith(".js")) continue;
+			const text = readFileSync(join(chunksDir, name), "utf8");
+			if (text.includes("InteractiveMode=class") && pattern.test(text)) return true;
+		}
+	} catch {
+		// ignore
+	}
+	return false;
+}
+
+async function resolveRuntimeTheme(): Promise<ThemeRuntime | undefined> {
+	const distDir = findPiCodingAgentDistDir();
+	if (!distDir) return undefined;
+	const chunksDir = join(distDir, "bundle", "chunks");
+	if (existsSync(chunksDir)) {
+		const found = await loadThemeRuntime(distDir);
+		if (!found || !found.file || !interactiveChunkImportsThemeFile(distDir, found.file)) {
+			probeHook("theme.fg", "unsafe", "mismatch: runtime theme chunk not verified");
+			return undefined;
+		}
+		return found;
+	}
+	const mod = await importFromPiCodingAgentDist(THEME_EXPORT_PATH);
+	return { theme: mod?.theme, ThemeClass: mod?.Theme };
 }
 
 /**
@@ -321,6 +423,151 @@ function isLocalizedLocale(locale: string): boolean {
 	return lang !== "en";
 }
 
+// ---------------------------------------------------------------------------
+// theme.fg: translate key names at the source
+//
+// keyHint() feeds `theme.fg("dim", keyText(id))`, so translating that single
+// argument removes an entire class of key-binding text mismatches: renamed
+// bindings and user remaps produce different ids, but each segment still
+// resolves through `key.<segment>`. Mixed sentences stay untouched and are
+// left to the existing exact/substring pass.
+// ---------------------------------------------------------------------------
+const KEY_NAME_SEGMENT_RE = /^(?:[a-z0-9]+|alt|option|ctrl|shift|super|escape|esc|enter|tab|up|down|left|right|home|end|pageup|pagedown|delete|backspace|insert|f(?:[1-9]|1[0-2]))$/;
+const THEME_FG_PROBE_TEXT = "tab";
+
+// Only key hints carry key names through `color === "dim"` (keyHint/rawKeyHint
+// in keybinding-hints.js). toolOutput / muted / thinkingText are dynamic
+// content paths (tool and bash output lines, visible thinking text) that may
+// legitimately equal a bare key name; translating those would touch model
+// output, which is forbidden. Narrow the patch to dim accordingly.
+// Residual risk: `theme.fg("dim", entry.name)` in title rendering may translate
+// a title that happens to be a bare key name. Accepted as low-risk display-only.
+const THEME_FG_KEYNAME_COLOR = "dim";
+
+function localizeKeyName(text: string, api: I18nApi): string {
+	const parts = text.split(/([+/])/);
+	// A valid key name alternates segment/separator and starts/ends with a segment.
+	if (parts.length % 2 === 0) return text;
+	for (let i = 0; i < parts.length; i += 2) {
+		if (!KEY_NAME_SEGMENT_RE.test(parts[i]!)) return text;
+	}
+	let changed = false;
+	const translated = parts.map((part, index) => {
+		if (index % 2 === 1) return part;
+		const key = `pi.key.${part}`;
+		const value = api.t(key);
+		// t() returns the full key itself when the bundle has no translation.
+		// A translation identical to the source (en baseline, or a locale that
+		// deliberately maps a key to itself) also counts as untranslated, so a
+		// future `tab -> Tab` entry cannot cause unexpected rewrites elsewhere.
+		if (typeof value !== "string" || !value || value === key || value === `key.${part}` || value === part) return part;
+		changed = true;
+		return value;
+	});
+	return changed ? translated.join("") : text;
+}
+
+/**
+ * Resolve the object that actually serves `theme.fg`.
+ *
+ * Pi exports `theme` as a Proxy with a `get`-only trap: writing `theme.fg`
+ * only touches the proxy target and is invisible to callers, while every read
+ * goes through `globalThis[THEME_KEY]`. So patch the backing instance when it
+ * exists, otherwise the Theme prototype (survives init/theme switches), and
+ * only fall back to patching the object itself for plain test doubles.
+ */
+function patchThemeFgTarget(themeObj: any, ThemeClass?: any): any {
+	const instance = getBackingThemeInstance();
+	if (instance) {
+		return Object.prototype.hasOwnProperty.call(instance, "fg") ? instance : Object.getPrototypeOf(instance);
+	}
+	if (ThemeClass?.prototype?.fg) return ThemeClass.prototype;
+	return themeObj;
+}
+
+function patchThemeFgOn(themeObj: any, ThemeClass?: any): boolean {
+	let before: any;
+	try {
+		before = themeObj?.fg("dim", THEME_FG_PROBE_TEXT);
+	} catch {
+		before = undefined; // theme not initialized yet; provenance check still applies
+	}
+	if (!isThemeLike(themeObj) && !ThemeClass?.prototype?.fg) {
+		probeHook("theme.fg", "unsafe", "mismatch: theme object has no patchable fg");
+		return false;
+	}
+
+	const target = patchThemeFgTarget(themeObj, ThemeClass);
+	patchMethod(
+		target,
+		"fg",
+		(orig) =>
+			function patchedThemeFg(this: any, color: any, text: any) {
+				let next = text;
+				const api = getCurrentI18n();
+				if (
+					color === THEME_FG_KEYNAME_COLOR &&
+					typeof text === "string" &&
+					api &&
+					isLocalizedLocale(api.getLocale())
+				) {
+					try {
+						next = localizeKeyName(text, api);
+					} catch (e) {
+						probeHook("theme.fg", "unsafe", String(e));
+					}
+				}
+				if (next !== text) probeHit("theme.fg", true);
+				return orig.call(this, color, next);
+			},
+		"theme.fg",
+	);
+
+	// Identity check: the object the UI reads (`theme.fg`) must expose our patch.
+	// A dead dist copy in a bundle installation fails here; fail soft by undoing.
+	let current: any;
+	try {
+		current = themeObj?.fg;
+	} catch {
+		current = undefined; // uninitialized proxy: rely on chunk/URL provenance
+	}
+	let after: any;
+	try {
+		after = themeObj?.fg("dim", THEME_FG_PROBE_TEXT);
+	} catch {
+		after = undefined;
+	}
+	if (before !== undefined && typeof after !== typeof before) current = undefined;
+	if (current !== undefined && !(current as any).__pi_i18n_patched__) {
+		const patched = target?.fg;
+		if (typeof patched === "function" && (patched as any).__pi_i18n_original__) {
+			target.fg = (patched as any).__pi_i18n_original__;
+		}
+		probeHook("theme.fg", "unsafe", "mismatch: patched fg is not the theme.fg the UI reads");
+		return false;
+	}
+
+	const state = getState();
+	state.original = { ...(state.original ?? {}), themeFgTarget: target };
+	probeHook("theme.fg", "matched");
+	return true;
+}
+
+async function patchThemeFg(): Promise<boolean> {
+	const runtime = await resolveRuntimeTheme();
+	if (!runtime?.theme) {
+		probeHook("theme.fg", "notFound", "runtime theme not resolved");
+		return false;
+	}
+	return patchThemeFgOn(runtime.theme, runtime.ThemeClass);
+}
+
+// Unit-test seam: patch a supplied theme-like object with a fixed API pointer.
+export function patchThemeFgForTest(themeObj: any, i18n: I18nApi): boolean {
+	setCurrentI18n(i18n);
+	return patchThemeFgOn(themeObj);
+}
+
 type CoreHackLocalePackV1 = {
 	version: 1;
 	locale: string;
@@ -357,7 +604,7 @@ function loadCoreHackPacksOnce(): void {
 		const baseDir = dirname(fileURLToPath(import.meta.url));
 		const packDir = join(baseDir, "core-hacks-locales");
 		if (!existsSync(packDir)) return;
-		const files = readdirSync(packDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+		const files = readdirSync(packDir).filter((f) => f.toLowerCase().endsWith(".json") && f !== "semantic-bridge.json").sort();
 		const cache = getCoreHackPackCache();
 		for (const f of files) {
 			try {
@@ -382,6 +629,170 @@ function getCoreHackPack(locale: string): CoreHackLocalePackV1 | null {
 	const l = canonicalizeLocaleTag(locale);
 	const cache = getCoreHackPackCache();
 	return cache[l] ?? cache[l.split("-")[0] ?? ""] ?? null;
+}
+
+type SemanticBridgeTemplateV1 = {
+	key: string;
+	pattern: string;
+	params: Record<string, string>;
+};
+
+type SemanticBridgeV1 = {
+	version: 1;
+	templates: SemanticBridgeTemplateV1[];
+};
+
+type CompiledSemanticTemplate = {
+	key: string;
+	patternLength: number;
+	regex: RegExp;
+	placeholders: string[];
+	params: Record<string, string>;
+};
+
+const SEMANTIC_BRIDGE_PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
+const SEMANTIC_PARAM_KEY = "KEY";
+const SEMANTIC_KEY_SEGMENT_SOURCE = "(?:[a-z0-9]+|alt|option|ctrl|shift|super|escape|esc|enter|tab|up|down|left|right|home|end|pageup|pagedown|delete|backspace|insert|f(?:[1-9]|1[0-2]))";
+const SEMANTIC_KEY_SEGMENT_RE = new RegExp(`^${SEMANTIC_KEY_SEGMENT_SOURCE}$`);
+const SEMANTIC_KEY_CAPTURE_SOURCE = `${SEMANTIC_KEY_SEGMENT_SOURCE}(?:[+/]${SEMANTIC_KEY_SEGMENT_SOURCE})*`;
+
+let compiledSemanticBridge: CompiledSemanticTemplate[] | undefined;
+let semanticBridgeCompileCount = 0;
+
+function escapeRegexLiteral(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compileSemanticTemplate(template: SemanticBridgeTemplateV1): CompiledSemanticTemplate | null {
+	if (!template || typeof template.key !== "string" || !template.key.startsWith("pi.")) return null;
+	if (typeof template.pattern !== "string" || !template.pattern) return null;
+	if (!template.params || typeof template.params !== "object" || Array.isArray(template.params)) return null;
+
+	const placeholders: string[] = [];
+	const seen = new Set<string>();
+	let source = "^";
+	let lastIndex = 0;
+	for (const match of template.pattern.matchAll(SEMANTIC_BRIDGE_PLACEHOLDER_RE)) {
+		const name = match[1]!;
+		const target = template.params[name];
+		if (seen.has(name) || typeof target !== "string" || !/^[a-zA-Z0-9_]+$/.test(target)) return null;
+		seen.add(name);
+		placeholders.push(name);
+		const index = match.index ?? 0;
+		source += escapeRegexLiteral(template.pattern.slice(lastIndex, index));
+		const captureSource = target === SEMANTIC_PARAM_KEY ? SEMANTIC_KEY_CAPTURE_SOURCE : ".+";
+		source += `(?<${name}>${captureSource})`;
+		lastIndex = index + match[0].length;
+	}
+	source += `${escapeRegexLiteral(template.pattern.slice(lastIndex))}$`;
+
+	try {
+		return { key: template.key, patternLength: template.pattern.length, regex: new RegExp(source), placeholders, params: { ...template.params } };
+	} catch {
+		return null;
+	}
+}
+
+function getSemanticBridgeTemplates(): CompiledSemanticTemplate[] {
+	if (compiledSemanticBridge) return compiledSemanticBridge;
+	semanticBridgeCompileCount++;
+	const compiled: CompiledSemanticTemplate[] = [];
+	try {
+		const baseDir = dirname(fileURLToPath(import.meta.url));
+		const raw = readFileSync(join(baseDir, "core-hacks-locales", "semantic-bridge.json"), "utf-8");
+		const bridge = JSON.parse(raw) as Partial<SemanticBridgeV1>;
+		if (bridge.version === 1 && Array.isArray(bridge.templates)) {
+			for (const template of bridge.templates) {
+				const result = compileSemanticTemplate(template);
+				if (result) compiled.push(result);
+			}
+		}
+	} catch {
+		// Missing or invalid bridge data disables only this optional layer.
+	}
+	compiled.sort((a, b) => b.patternLength - a.patternLength);
+	compiledSemanticBridge = compiled;
+	// Register the probe point even before the first hit, so `/lang probe` can
+	// distinguish "bridge loaded but nothing matched" from "bridge not loaded".
+	probeHook("semantic-bridge", compiled.length > 0 ? "matched" : "notFound", compiled.length > 0 ? `${compiled.length} templates` : "no valid templates");
+	return compiledSemanticBridge;
+}
+
+/** Test seam: proves the imported template table is compiled once, not per line. */
+export function getSemanticBridgeCompileDebugForTest(): { templates: number; compiled: number; compileCount: number } {
+	const templates = getSemanticBridgeTemplates();
+	return { templates: templates.length, compiled: templates.length, compileCount: semanticBridgeCompileCount };
+}
+
+function localizeSemanticKeyName(text: string, i18n: I18nApi): string {
+	const parts = text.split(/([+/])/);
+	if (parts.length % 2 === 0) return text;
+	for (let i = 0; i < parts.length; i += 2) {
+		if (!SEMANTIC_KEY_SEGMENT_RE.test(parts[i]!)) return text;
+	}
+	let changed = false;
+	const translated = parts.map((part, index) => {
+		if (index % 2 === 1) return part;
+		const key = `pi.key.${part}`;
+		const value = i18n.t(key);
+		if (typeof value !== "string" || !value || value === key || value === `key.${part}` || value === part) return part;
+		changed = true;
+		return value;
+	});
+	return changed ? translated.join("") : text;
+}
+
+function translateSemanticBridge(i18n: I18nApi, msg: string): string | null {
+	if (typeof i18n?.t !== "function") return null;
+	const raw = String(msg ?? "");
+	const prefix = raw.match(/^(?:\x1b\[[0-9;]*[a-zA-Z])+/)?.[0] ?? "";
+	const suffix = raw.match(/(?:\x1b\[[0-9;]*[a-zA-Z])+$/)?.[0] ?? "";
+	const body = raw.slice(prefix.length, suffix.length ? raw.length - suffix.length : raw.length);
+	// P0 supports one ANSI wrapper around the whole line. If styling also occurs
+	// inside the text (for example keyHint colors the key separately), keep the
+	// old exact fallback instead of flattening and rebuilding nested spans.
+	if (stripAnsiForMatch(body) !== body) return null;
+	// Upstream renders several hint lines with leading padding (e.g. session-selector
+	// emits `  No sessions in current folder. ...`). Match on the trimmed body and
+	// restore the padding afterwards, otherwise the `^...$` anchor misses them.
+	const source = stripAnsiForMatch(raw);
+	const leadingWs = source.match(/^\s+/)?.[0] ?? "";
+	const trailingWs = source.match(/\s+$/)?.[0] ?? "";
+	const core = source.slice(leadingWs.length, source.length - trailingWs.length);
+	for (const template of getSemanticBridgeTemplates()) {
+		const match = template.regex.exec(core);
+		if (!match) continue;
+		const params: Record<string, string | number> = {};
+		for (const placeholder of template.placeholders) {
+			const captured = match.groups?.[placeholder];
+			if (captured === undefined) continue;
+			const target = template.params[placeholder]!;
+			if (target === SEMANTIC_PARAM_KEY) params[placeholder] = localizeSemanticKeyName(captured, i18n);
+			else params[target] = captured;
+		}
+		try {
+			const translated = i18n.t(template.key, params);
+			const separator = template.key.indexOf(".");
+			const namespace = separator > 0 ? template.key.slice(0, separator) : "";
+			const key = separator > 0 ? template.key.slice(separator + 1) : template.key;
+			const missingKey = `${namespace}.${key}`;
+			// An en fallback reconstructs the stripped source verbatim. Treat that
+			// like a miss so maintained locales keep their existing exact-pack
+			// coverage and ANSI-wrapped English lines retain their styling.
+			// NOTE: this identity relies on `key.*` in the en baseline mapping each
+			// segment to itself ("escape" → "escape"). If en ever maps a key name to
+			// a different display form, en lines would be re-emitted with ANSI stripped
+			// here; `keeps the en baseline verbatim` in semantic-bridge.test.ts guards it.
+			if (typeof translated !== "string" || translated === missingKey || translated === core) return null;
+			const rendered = `${prefix}${leadingWs}${translated}${trailingWs}${suffix}`;
+			probeHit("semantic-bridge", true);
+			return rendered;
+		} catch (e) {
+			probeHook("semantic-bridge", "unsafe", String(e));
+			return null;
+		}
+	}
+	return null;
 }
 
 // Full-dist scan anchor set (kept inline on purpose so NEED scan can prove coverage
@@ -595,6 +1006,8 @@ function applyExactMap(s: string, exact?: Record<string, string>): string {
 
 function tCoreFromPack(i18n: I18nApi, msg: string): string {
 	const s = String(msg ?? "");
+	const semantic = translateSemanticBridge(i18n, s);
+	if (semantic !== null) return isZhCn(i18n.getLocale()) ? postprocessZhCnUiLine(semantic) : semantic;
 	if (CORE_FULL_SCAN_ANCHORS.length < 0) return s;
 	const pack = getCoreHackPack(i18n.getLocale());
 	if (!pack) return s;
@@ -607,6 +1020,8 @@ function tCore(i18n: I18nApi, msg: string): string {
 	// for dynamic text ("73 calls, 73 results") that a key->value pack cannot
 	// express, so the pack runs first and the legacy pass handles what is left.
 	if (isZhTw(i18n.getLocale())) {
+		const semantic = translateSemanticBridge(i18n, msg);
+		if (semantic !== null) return semantic;
 		const pack = getCoreHackPack(i18n.getLocale());
 		if (!pack) return tCoreLegacyZhTw(i18n, msg);
 		const legacy = tCoreLegacyZhTw(i18n, String(msg ?? ""));
@@ -1056,6 +1471,10 @@ export function translateUiLineForTest(i18n: I18nApi, line: string): string {
 	return tSelector(i18n, tCore(i18n, input));
 }
 
+export function translateUiLineWithWidthForTest(i18n: I18nApi, line: string): string {
+	return tUiLine(i18n, line);
+}
+
 export function tSlashDescForTest(i18n: I18nApi, item: any): string | undefined {
 	return tSlashDesc(i18n, item);
 }
@@ -1128,6 +1547,9 @@ function postprocessZhCnUiLine(line: string): string {
 		if (!plainBody.startsWith(label)) continue;
 		const rawRest = plainBody.slice(label.length);
 		if (/^\s*[：:]/.test(rawRest)) continue;
+		// Semantic status lines such as 自动压缩中… share a setting label prefix
+		// but are not setting rows. Real rows always separate label and value.
+		if (!/^\s/.test(rawRest)) continue;
 		const value = rawRest.trim();
 		if (!value) continue;
 		let out = value;
@@ -2026,7 +2448,16 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 		setSlashDescMode(isLocalizedLocale(i18n.getLocale()) ? "fallback" : "none", String(e));
 	}
 
+	// theme.fg translates key names at the source. It must run before the
+	// render-result patches below (showSelector/handleEvent/localizeTextTree),
+	// so those layers already see translated keys and cannot mis-rewrite them.
 	let patchedAny = false;
+	try {
+		if (await patchThemeFg()) patchedAny = true;
+	} catch (e) {
+		probeHook("theme.fg", "unsafe", String(e));
+	}
+
 	const reasons: string[] = [];
 
 	// -------------------------------------------------------------------------
@@ -2571,6 +3002,14 @@ export async function uninstallCoreHacks(): Promise<{ ok: boolean; reason?: stri
 		}
 	} catch (e) {
 		reasons.push(`autocomplete restore failed: ${String(e)}`);
+	}
+
+	// theme.fg patch (backing instance or Theme prototype)
+	try {
+		const target = state.original?.themeFgTarget;
+		if (target) restore(target, "fg");
+	} catch (e) {
+		reasons.push(`theme.fg restore failed: ${String(e)}`);
 	}
 
 	state.installed = false;
