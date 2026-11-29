@@ -39,6 +39,7 @@
 | 文件 | 内容 |
 |---|---|
 | [settings-localization-think-switch-2026-11-14.md](./references/settings-localization-think-switch-2026-11-14.md) | 设置值本地化三修复 + think 磁盘毒化修复的测试与真实 TUI 验证 |
+| [semantic-bridge-2026-11-29.md](./references/semantic-bridge-2026-11-29.md) | 0.2.5 语义层桥 + theme.fg 按键名翻译的验证记录（含 ANSI/缩进缺陷与真机 probe 读数） |
 | [roadmap-b-line-2026-11.md](./references/roadmap-b-line-2026-11.md) | B 线切片设计与风险表（已全部落地） |
 | [verification-pi-0.83-upgrade-2026-07-30.md](./references/verification-pi-0.83-upgrade-2026-07-30.md) | Pi 0.83 升级适配验证记录 |
 | [core-hacks-anchors-pi-1.1.0.md](./references/core-hacks-anchors-pi-1.1.0.md) | Pi 1.1.0 core-hacks 锚点审计（已由 0.2.2 收口） |
