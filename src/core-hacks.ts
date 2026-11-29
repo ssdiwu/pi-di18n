@@ -984,6 +984,49 @@ const EXACT_WHOLE_LINE_ONLY_KEYS = new Set([
 	"default",
 ]);
 
+/**
+ * Per-pack preprocessed replacement plan, keyed by the (immutable, loaded-once)
+ * pack object so sorting/filtering/indexing runs once per locale instead of once per line.
+ *
+ * Two buckets, both length-desc so longer keys win exactly as the full scan did:
+ * - `byFirstWord`: keys that contain whitespace, indexed by their first whitespace-
+ *   delimited token. A line can only match such a key if it contains that token.
+ * - `shortKeys`: keys without whitespace (e.g. "Theme", "Loading"). Scanned as before.
+ * `minKeyLength` short-circuits lines too short to hold any key.
+ */
+type ExactPlan = { byFirstWord: Map<string, Array<[string, string]>>; shortKeys: Array<[string, string]>; minKeyLength: number };
+const exactPlanCache = new WeakMap<object, ExactPlan>();
+
+function buildExactPlan(exact: Record<string, string>): ExactPlan {
+	const eligible = Object.entries(exact)
+		.filter(([from, to]) => typeof from === "string" && typeof to === "string" && from.length > 0 && from !== to)
+		.filter(([from]) => !EXACT_WHOLE_LINE_ONLY_KEYS.has(from))
+		.sort((a, b) => b[0].length - a[0].length);
+	const byFirstWord = new Map<string, Array<[string, string]>>();
+	const shortKeys: Array<[string, string]> = [];
+	let minKeyLength = Infinity;
+	for (const entry of eligible as Array<[string, string]>) {
+		const [from] = entry;
+		if (from.length < minKeyLength) minKeyLength = from.length;
+		const space = from.indexOf(" ");
+		if (space > 0) {
+			const firstWord = from.slice(0, space);
+			let bucket = byFirstWord.get(firstWord);
+			if (!bucket) byFirstWord.set(firstWord, (bucket = []));
+			bucket.push(entry);
+		} else {
+			shortKeys.push(entry);
+		}
+	}
+	return { byFirstWord, shortKeys, minKeyLength };
+}
+
+function getExactPlan(exact: Record<string, string>): ExactPlan {
+	let plan = exactPlanCache.get(exact);
+	if (!plan) exactPlanCache.set(exact, (plan = buildExactPlan(exact)));
+	return plan;
+}
+
 function applyExactMap(s: string, exact?: Record<string, string>): string {
 	if (!exact) return s;
 
@@ -993,14 +1036,21 @@ function applyExactMap(s: string, exact?: Record<string, string>): string {
 		return exact[s] as string;
 	}
 
-	const entries = Object.entries(exact)
-		.filter(([from, to]) => typeof from === "string" && typeof to === "string" && from.length > 0 && from !== to)
-		.sort((a, b) => b[0].length - a[0].length);
-	let out = s;
-	for (const [from, to] of entries) {
-		if (EXACT_WHOLE_LINE_ONLY_KEYS.has(from)) continue;
-		out = out.replaceAll(from, to);
+	const plan = getExactPlan(exact);
+	if (s.length < plan.minKeyLength) return s;
+
+	// Candidate keys = every whitespace-free key + only the buckets whose first
+	// word actually occurs in this line. Buckets are length-sorted, and we then
+	// re-sort the merged candidates by length so replacement order is identical
+	// to the previous whole-table scan (longest key first).
+	const candidates: Array<[string, string]> = [...plan.shortKeys];
+	for (const [word, bucket] of plan.byFirstWord) {
+		if (word.length <= s.length && s.includes(word)) candidates.push(...bucket);
 	}
+	if (candidates.length > 1) candidates.sort((a, b) => b[0].length - a[0].length);
+
+	let out = s;
+	for (const [from, to] of candidates) out = out.replaceAll(from, to);
 	return out;
 }
 
