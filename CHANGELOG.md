@@ -4,6 +4,17 @@ This project follows the basic format of [Keep a Changelog](https://keepachangel
 
 For new releases, use headings in the format `## [x.y.z] - YYYY-MM-DD`. When an entry can be linked unambiguously to a GitHub issue, append `(#xx)`. Historical entries keep their original heading format.
 
+## [0.2.6] - 2026-11-29
+
+### Security
+- Fixed a UI line that happens to equal an Object.prototype member name ("constructor", "toString", "valueOf"...) rendering native function source into the terminal, and "__proto__" crashing the translation pass. Present since 0.2.3.
+
+### Fixed
+- Messages that extensions render through `registerMessageRenderer` no longer enter the translation pipeline, and the renderer-failure fallback keeps its error message verbatim.
+
+### Changed
+- UI line translation is about 8x faster: exact-pack replacements are indexed by first word instead of re-sorting and scanning every entry per line.
+
 ## [0.2.5] - 2026-11-29
 
 ### Added
