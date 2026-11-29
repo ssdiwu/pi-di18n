@@ -22,6 +22,7 @@
 - 自动测试：`npm test`；打包：`npm pack --dry-run`；词典对齐：`node scripts/verify-core-hacks-locales.mjs --check`；真实 TUI 冒烟：`python3 scripts/tui-smoke.py`。
 - 涉及 core-hacks、slash 命令或 TUI patch 时，另在真实 Pi 会话执行 `/lang debug`、`/lang probe` 和目标语言切换；未做真实 TUI 验证时明确说明。
 - 自动测试、词典对齐、TUI 冒烟与真实会话行为是不同证据，不互相代替；证据落 `doc/references/`，本机原始现场落 `.artifacts/`。
+- 本节是硬清单：自写的探针脚本不能替代清单项；每完成一个阶段对照本节逐项勾一遍，发布前再对账一次（`npm pack` 清单、标准冒烟、两版真机缺一不可）。
 - Pi 升级后先跑全套验证再改锚点；不通过调宽断言或换数据掩盖失败。
 
 ## 文档与 Git
@@ -31,3 +32,4 @@
 - 日常用中文把已完成的用户可感知变化写入 `CHANGELOG-zh.md`；准备发布（release）时按版本把同一版本的用户可感知条目同步进英文 `CHANGELOG.md`，两份都保留该版本记录，并核对版本、日期与 issue 链接。
 - `README.md` 是英文默认版（npm 默认展示），`README-zh.md` 是同包附带的中文版；两份 README 与两份 changelog 都随 npm 包发布。发布前用 `npm pack --dry-run --ignore-scripts --json` 核对清单包含 `README.md`、`README-zh.md`、`CHANGELOG.md`、`CHANGELOG-zh.md`。
 - 未经用户明确要求，不执行 commit、push、tag 或 npm publish；不得强推受保护分支。
+- 状态声明与它声明的事实同批落盘：`PLAN.md` 当前状态、CHANGELOG 的「已发布 / 待发布」、待办列表，必须与所述事实在同一个 commit（或紧随其后的下一个 commit）内更新；commit 前逐句自检「这份 diff 里的状态描述此刻是否为真」。已完成的待办立即删，不保留过期待办；发布态文本（如「已发布 + tag」）与 tag 同一发布单元，不提前提交。
