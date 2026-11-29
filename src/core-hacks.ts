@@ -1992,6 +1992,9 @@ const NEVER_LOCALIZE_TEXT_TREE_COMPONENTS = new Set([
 	"SkillInvocationMessageComponent",
 	"BranchSummaryMessageComponent",
 	"CompactionSummaryMessageComponent",
+	// Extension-authored custom entries render arbitrary components (often model or
+	// user data) plus the renderer's own error message; neither is Pi UI copy.
+	"CustomEntryComponent",
 ]);
 
 function localizeTextTree(node: any, api: I18nApi): void {
@@ -2258,6 +2261,11 @@ function patchScopedModelsSelector(selector: any): void {
 	} catch {
 		// ignore
 	}
+}
+
+/** Test seam: exposes the blacklist enforcement (same function installCoreHacks uses). */
+export function patchRenderableComponentForTest(component: any): void {
+	patchRenderableComponent(component);
 }
 
 function patchRenderableComponent(component: any): void {
