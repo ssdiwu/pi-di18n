@@ -22,6 +22,10 @@ pi-di18n 真机探针启动库：在 pty 里起一个加载了本扩展的 Pi TU
    models.json，否则 TUI 卡在"No models available"，后续按键（如 /resume 里
    ctrl+r）静默无响应；空 sessions 目录也会让"选中项"类操作无效。
 
+4. probe 计数在 `/new`（触发 session_start）之后会归零。用 probe-ext dump 读
+   `/lang probe` 时，若流程里有 /new，之前累计的 hits 会丢；该场景以屏幕译文
+   为准，不要被 hits=0 误导。
+
 依赖：仅 Python 标准库。
 """
 from __future__ import annotations
