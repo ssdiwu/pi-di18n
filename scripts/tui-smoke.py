@@ -8,14 +8,8 @@
 """
 import argparse
 import os
-import pty
 import re
-import fcntl
-import select
-import signal
-import struct
-import termios
-import time
+import sys
 
 EXT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,48 +21,20 @@ def main() -> int:
     args = parser.parse_args()
 
     screen_path = "/tmp/pi-di18n-tui-smoke-screen.log"
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.environ["TERM"] = "xterm-256color"
-        os.execvp(args.pi, [args.pi, "-e", EXT_DIR, "--no-session"])
-        os._exit(1)
-
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-    output = bytearray()
-
-    def pump(duration: float) -> None:
-        end = time.time() + duration
-        while time.time() < end:
-            ready, _, _ = select.select([fd], [], [], 0.2)
-            if ready:
-                try:
-                    data = os.read(fd, 65536)
-                except OSError:
-                    return
-                if not data:
-                    return
-                output.extend(data)
-
-    def send(text: str, settle: float) -> None:
-        try:
-            os.write(fd, text.encode())
-        except OSError:
-            pass
-        pump(settle)
-
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from tui_probe import PiTui
+    tui = PiTui(pi=args.pi, rows=40, cols=120, boot_wait=2.0).__enter__()
+    send = tui.send
+    pump = tui.pump
     step = args.timeout_per_step
-    pump(step)
+    pump(float(step) * 0.6)
     send("/settings", 2)
     send("\r", step)
     send("\x1b", 2)
 
-    text = bytes(output).decode("utf-8", errors="replace")
+    text = tui.text
     open(screen_path, "w").write(text)
-    try:
-        os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, os.WNOHANG)
-    except (ProcessLookupError, ChildProcessError):
-        pass
+    tui.__exit__(None, None, None)
 
     clean = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", text)
     checks = {

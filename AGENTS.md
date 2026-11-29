@@ -19,7 +19,7 @@
 
 ## 验证
 
-- 自动测试：`npm test`；打包：`npm pack --dry-run`；词典对齐：`node scripts/verify-core-hacks-locales.mjs --check`；真实 TUI 冒烟：`python3 scripts/tui-smoke.py`。
+- 自动测试：`npm test`；打包：`npm pack --dry-run`；词典对齐：`node scripts/verify-core-hacks-locales.mjs --check`；真实 TUI 冒烟：`python3 scripts/tui-smoke.py`（底层是 `scripts/tui_probe.py`，自写真机探针请复用它：`PiTui(pi="/opt/homebrew/bin/pi")` 或 `PiTui(pi="1.6")` 跑仓库内 1.6，已封装 pty 启动 / 入口 / 隔离目录三个坑）。
 - 涉及 core-hacks、slash 命令或 TUI patch 时，另在真实 Pi 会话执行 `/lang debug`、`/lang probe` 和目标语言切换；未做真实 TUI 验证时明确说明。
 - 自动测试、词典对齐、TUI 冒烟与真实会话行为是不同证据，不互相代替；证据落 `doc/references/`，本机原始现场落 `.artifacts/`。
 - 本节是硬清单：自写的探针脚本不能替代清单项；每完成一个阶段对照本节逐项勾一遍，发布前再对账一次（`npm pack` 清单、标准冒烟、两版真机缺一不可）。
