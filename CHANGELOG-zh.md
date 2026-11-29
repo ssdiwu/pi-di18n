@@ -4,6 +4,17 @@
 
 新发布使用 `## [x.y.z] - YYYY-MM-DD` 格式的标题；条目可唯一对应 GitHub issue 时，在末尾附 `(#xx)`。历史条目保留原有标题格式。
 
+## [0.2.6] - 2026-11-29
+
+### Security
+- 修复界面行恰为 `constructor`、`toString`、`valueOf` 等 Object.prototype 成员名时，把原生函数源码渲染到屏幕、`__proto__` 导致崩溃的问题（自 0.2.3 起存在）。
+
+### Fixed
+- 扩展通过 `registerMessageRenderer` 自定义的消息内容不再进入翻译管道，其渲染失败时的错误信息也保持原文。
+
+### Changed
+- 界面行翻译提速约 8 倍：词包替换按首词索引，不再对每行重排并扫描全部词条。
+
 ## [0.2.5] - 2026-11-29
 
 ### Added
