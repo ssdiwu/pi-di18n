@@ -1386,7 +1386,12 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 		"Session name set: ${name}": "工作階段名稱已設定：${name}",
 		"Bash command failed: ${error instanceof Error ? error.message : \"Unknown error\"}": "Bash 命令失敗：${error instanceof Error ? error.message : \"未知錯誤\"}",
 	};
-	if (exact[s]) return exact[s];
+	// Own-string lookup only: `exact["constructor"]` / `exact["__proto__"]` would
+	// otherwise return Object.prototype members (a function / object) and either
+	// leak native source into the UI or crash the replaceAll below. Found by the
+	// property tests in translation-invariants.test.ts; present since 0.2.3.
+	const hit = exact[s];
+	if (typeof hit === "string") return hit;
 
 	let out = s;
 
