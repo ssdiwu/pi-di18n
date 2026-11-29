@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const packDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "core-hacks-locales");
 const checkOnly = process.argv.includes("--check");
 
-const files = readdirSync(packDir).filter((f) => f.endsWith(".json"));
+const files = readdirSync(packDir).filter((f) => f.endsWith(".json") && f !== "semantic-bridge.json");
 const packs = new Map();
 for (const f of files) {
 	const pack = JSON.parse(readFileSync(join(packDir, f), "utf8"));

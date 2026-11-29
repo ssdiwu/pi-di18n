@@ -27,7 +27,7 @@ describe("core-hacks 词典包对齐", () => {
 	});
 
 	it("ships every maintained pack", () => {
-		const files = readdirSync(PACK_DIR).filter((f) => f.endsWith(".json")).sort();
+		const files = readdirSync(PACK_DIR).filter((f) => f.endsWith(".json") && f !== "semantic-bridge.json").sort();
 		expect(files).toEqual(["de.json", "en.json", "es.json", "fr.json", "ja.json", "ko.json", "pt-BR.json", "zh-CN.json", "zh-TW.json"]);
 	});
 

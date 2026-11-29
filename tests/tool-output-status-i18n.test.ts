@@ -13,7 +13,7 @@ function api(locale: string) {
 describe("Pi 0.83 tool output status localization", () => {
 	it("localizes both states in every maintained non-English pack", () => {
 		const locales = readdirSync(PACK_DIR)
-			.filter((file) => file.endsWith(".json") && file !== "en.json")
+			.filter((file) => file.endsWith(".json") && file !== "en.json" && file !== "semantic-bridge.json")
 			.map((file) => basename(file, ".json"))
 			.sort();
 

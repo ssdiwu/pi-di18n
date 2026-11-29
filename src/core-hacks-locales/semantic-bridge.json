@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "key": "pi.tui.error",
+      "pattern": "Error: {message}",
+      "params": {
+        "message": "message"
+      }
+    },
+    {
+      "key": "pi.tui.warning",
+      "pattern": "Warning: {message}",
+      "params": {
+        "message": "message"
+      }
+    },
+    {
+      "key": "pi.tui.status.running",
+      "pattern": "Running... ({key} to cancel)",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.status.compacting",
+      "pattern": "Compacting context... ({key} to cancel)",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.status.autoCompacting",
+      "pattern": "Auto-compacting... ({key} to cancel)",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.status.overflowCompacting",
+      "pattern": "Context overflow detected, Auto-compacting... ({key} to cancel)",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.exitCode",
+      "pattern": "(exit {code})",
+      "params": {
+        "code": "code"
+      }
+    },
+    {
+      "key": "pi.tui.hint.startupHelp",
+      "pattern": "Press {key} to show full startup help and loaded resources.",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.hint.saveCancel",
+      "pattern": "{saveKey} to save · {cancelKey} to cancel",
+      "params": {
+        "saveKey": "KEY",
+        "cancelKey": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.outputTruncated",
+      "pattern": "Output truncated. Full output: {path}",
+      "params": {
+        "path": "path"
+      }
+    },
+    {
+      "key": "pi.tui.sessions.empty",
+      "pattern": "No sessions in current folder. Press {key} to view all.",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.sessions.emptyNamed",
+      "pattern": "No named sessions in current folder. Press {toggleKey} to show all, or {key} to view all.",
+      "params": {
+        "toggleKey": "KEY",
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.hint.selectBack",
+      "pattern": "{selectKey} to select · {backKey} to go back",
+      "params": {
+        "selectKey": "KEY",
+        "backKey": "KEY"
+      }
+    }
+  ]
+}

@@ -25,7 +25,7 @@ function api(locale: string) {
 
 describe("pi 0.79 new settings localization", () => {
 	it("keeps every maintained non-English pack complete", () => {
-		const files = readdirSync(PACK_DIR).filter((file) => file.endsWith(".json") && file !== "en.json").sort();
+		const files = readdirSync(PACK_DIR).filter((file) => file.endsWith(".json") && file !== "en.json" && file !== "semantic-bridge.json").sort();
 		expect(files).toEqual(["de.json", "es.json", "fr.json", "ja.json", "ko.json", "pt-BR.json", "zh-CN.json", "zh-TW.json"]);
 
 		for (const file of files) {

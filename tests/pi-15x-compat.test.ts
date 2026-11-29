@@ -46,7 +46,8 @@ describe("pi 1.5.x compatibility", () => {
 		expect(
 			translateUiLineForTest(i18n as any, "Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel"),
 		).toBe("Enter 选择 · Ctrl+S 设为默认 · Esc/Ctrl+C 取消");
-		expect(translateUiLineForTest(i18n as any, "Enter/Space to change")).toBe("Enter/Space 更改");
+		// Pi 1.7 removed this UI fragment; its dangerous exact key is intentionally gone.
+		expect(translateUiLineForTest(i18n as any, "Enter/Space to change")).toBe("Enter/Space to change");
 		expect(translateUiLineForTest(i18n as any, "Esc to cancel")).toBe("Esc 取消");
 	});
 
