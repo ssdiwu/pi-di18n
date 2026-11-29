@@ -6,6 +6,15 @@
 
 0.2.4 已按 Pi 1.6.0 准备，等待独审和发布操作。命令补全改在创建提供器时翻译并保留来源标签，思考语言覆盖 Anthropic 会话中新增的工具。验证记录见 [Pi 1.6.0 适配](doc/references/pi-1.6.0.md)。
 
+### 语义层桥 + 按键名源头翻译（0.2.5，2026-11-29 已定版待发布）
+
+- **第 3 片语义层桥**：13 条英文模板（10 条 P0 + 3 条会话目录为空/命名会话为空/设置子菜单选择返回）经 `semantic-bridge.json` 映射到 `pi.tui.*`，在 exact/legacy 之前调用 registry；缺 key 与 en fallback 保留旧路径。匹配前先剥离 ANSI 包裹，命中后重套前后缀，en 场景不剥色；KEY 型占位符只捕获合法键名段，不吞句子前缀。随 Pi 1.7 删除无消费者的 ` to change`/`Enter/Space to change` 片段键（8 包同步）。
+- **第 1 片 `theme.fg`**：patch Pi 运行时 backing `Theme` 实例（`theme` 是 Proxy），仅 `dim` 色且整个 text 是按键名时按 `+`/`/` 逐段查 `key.<段>`；`muted`/`toolOutput`/`thinkingText` 等模型输出通路不翻。
+- **第 2 片否决**：`Text`/`theme.fg` 整句出口不能替代组件黑名单——工具/bash 输出与可见思考经这两处，`Text` 无来源元数据。证据见 `.artifacts/probe-text-sources.json`。
+- 两片已整合、经未参与者独审；ANSI 锚定缺陷由真实 TUI 探针暴露并修复，KEY 捕获过宽由实施者测试发现并修复。架构决策见 ADR 0005。
+- 自动验证：`npm test` 35 文件 238/238，词典对齐检查通过，tsc 与 HEAD 基线一致（2 个既有）。真实 Pi 1.7.0 TUI `/lang probe`：12 个 probe 点全部 matched、零 unsafe，`semantic-bridge` 与 `theme.fg` 各命中并翻译 1 次。
+- 待办：Pi 1.6.0 dist 布局的真实 TUI 未验（本机全局为 1.7.0）；commit 待 507 授权。证据见 [语义层桥验证](doc/references/semantic-bridge-2026-11-29.md)。
+
 ## 0.2.3 状态（2026-11-14）
 
 **版本**：0.2.3（`package.json` 为唯一权威），`CHANGELOG.md` 同步定版。
