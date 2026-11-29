@@ -17,6 +17,7 @@
 ## Features
 
 - **Full TUI localization** — keeps `core-hacks` to runtime-patch pi internal render paths, covering UI labels, selectors, status messages, and built-in slash-command descriptions.
+- **Semantic TUI templates** — stable English templates resolve through locale bundle keys before exact packs, so new status and help strings do not need duplicated entries in every exact pack.
 - **Slash-command description fix** — ships `pi.slash.<name>.description` bundle keys for all built-in slash commands, localized in every maintained locale.
 - **Session selector translation** — covers visible `session-selector` strings such as `Resume Session`, `Threaded`, `Recent`, `Fuzzy`, and delete prompts.
 - **Non-invasive status bar** — does not replace pi's native footer/status bar, so model, cwd, token, git, and worktree information remain visible.
@@ -173,7 +174,7 @@ Historical verification records and per-version adaptation logs live under [`doc
 | `scripts/` | Maintenance scripts for exporting and refreshing generated baseline sources |
 | `scripts/export-think-baseline.mjs` | Export pi built-in tool descriptions as baseline source; re-run on pi upgrade |
 | `locales/` | i18n bundles |
-| `src/core-hacks-locales/` | Exact/substring translation packs for `core-hacks` |
+| `src/core-hacks-locales/` | Exact/substring translation packs and the single semantic bridge template table for `core-hacks` |
 | `tests/` | vitest regression tests |
 | `AGENTS.md` | Engineering conventions and contract boundaries |
 | `PLAN.md` | Current execution status and resume point (single source of truth) |

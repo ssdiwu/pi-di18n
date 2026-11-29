@@ -17,6 +17,7 @@
 ## 功能
 
 - **完整 TUI 本地化**：保留 `core-hacks`，运行时 patch pi 内部渲染路径，覆盖按钮、selector、状态消息和内置 slash 命令描述。
+- **语义层 TUI 模板**：稳定的英文模板先经 locale bundle key 翻译，再走 exact 包；新增状态与帮助文案不再需要复制到每份 exact 包。
 - **slash 命令描述修复**：为 pi 0.79 的内置 slash 命令补齐 `pi.slash.<name>.description`，包括 `zh-CN`。
 - **session selector 翻译**：覆盖 `Resume Session`、`Threaded`、`Recent`、`Fuzzy`、删除提示等可见文案。
 - **不侵入状态栏**：不替换 pi 原生 footer/status bar，保留模型、目录、token、git、worktree 等状态信息。
@@ -133,8 +134,8 @@ npm pack --dry-run
 当前验证基线：
 
 ```text
-Test Files  25 passed (25)
-Tests       109 passed (109)
+Test Files  35 passed (35)
+Tests       238 passed (238)
 ```
 
 历史验证记录与各版本适配流水见 [`doc/references/`](https://github.com/ssdiwu/pi-di18n/tree/HEAD/doc/references/)。
@@ -151,7 +152,7 @@ Tests       109 passed (109)
 | `src/think-locales/` | 预制 baseline：`en` 源基准 + 12 目标语言 |
 | `scripts/export-think-baseline.mjs` | 导出 pi 内置工具英文说明；pi 升级时可重跑 |
 | `locales/` | i18n bundle |
-| `src/core-hacks-locales/` | `core-hacks` 的 exact / substring 翻译包 |
+| `src/core-hacks-locales/` | `core-hacks` 的 exact / substring 翻译包，以及单份语义层桥模板表 |
 | `tests/` | vitest 回归测试 |
 | `AGENTS.md` | 工程约定与契约边界 |
 | `PLAN.md` | 当前执行状态与接续位置（唯一正文） |

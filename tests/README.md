@@ -17,6 +17,7 @@
 | [compaction-failure.test.ts](./compaction-failure.test.ts) | compaction 确定性失败取消、可重试错误耗尽、错误分类、override 和 TUI 通知容错。 |
 | [compaction-faux.test.ts](./compaction-faux.test.ts) | 使用 pi-ai faux provider 验证 `stopReason=error` 的重试与最终取消协议。 |
 | [compaction-upgrade-compat.test.ts](./compaction-upgrade-compat.test.ts) | Pi 0.81–0.82 摘要兼容：header-only auth、provider env、usage、retry、no-cache 与独立 routing session。 |
+| [semantic-bridge.test.ts](./semantic-bridge.test.ts) | 语义层桥 13 条 P0 模板：整行/大小写锚定、首尾 ANSI 保留、KEY 拆段、缺 key 与 en fallback 回落 exact、zh-CN 后处理幂等、编译缓存。 |
 | [settings-localization.test.ts](./settings-localization.test.ts) | 设置行值渲染时翻译、存储值保持原文、宽度不截断；语言包完整性与 zh-TW legacy。 |
 | [compaction-media.test.ts](./compaction-media.test.ts) | 富媒体 compaction 安全边界：大图片推进、完整 turn 保留、活动上下文重建验证。 |
 | [cache-miss-notice.test.ts](./cache-miss-notice.test.ts) | 动态 cache miss notice 的分支解析、locale 模板和运行时数值保留。 |
