@@ -2,8 +2,8 @@
 
 ## 工作依据
 
-- 默认中文，称呼 507。先读 `README.md`、`PLAN.md`、`doc/README.md`；按当前范围读取，不重复灌入全部历史。
-- `doc/架构/` 是当前机制的唯一正文，`doc/规格/` 是词包键集契约的唯一正文，`PLAN.md` 是当前执行状态与接续位置的唯一正文，`doc/references/` 只保存来源与证据。不得把建议写成已确认，或把测试通过写成真实交付。
+- 默认中文，称呼 507。先读 `README.md`、`PROGRESS.md`、`doc/README.md`；按当前范围读取，不重复灌入全部历史。
+- `doc/架构/` 是当前机制的唯一正文，`doc/规格/` 是词包键集契约的唯一正文，`PROGRESS.md` 是当前执行状态与接续位置的唯一正文，`doc/references/` 只保存来源与证据。不得把建议写成已确认，或把测试通过写成真实交付。
 - `doc/决策档案/` 是难逆转决策的刻碑，修订以「后记」追加；`doc/经验笔记.md` 收可改做法与避坑经验。本机原始现场放 `.artifacts/`（Git 忽略）。
 - Pi 版本兼容、词包文案与 locale 契约以实际安装版本、词包内容和验证结果为准；core-hacks 是对 Pi 内部实现的 best-effort patch，不是稳定公开 API，每次 Pi 升级都从实际包版本和产物重新探测，匹配失败安全降级。
 
@@ -27,9 +27,9 @@
 
 ## 文档与 Git
 
-- 机制、词包契约、locale 契约、兼容事件、patch 策略或用户行为变化时，同步两版 README、`doc/架构/`、`doc/规格/`、`PLAN.md` 与必要 ADR；`README.md` / `README-zh.md` 顶部互链并保留 `README-ja.md` / `README-ko.md` 入口，英文贡献导航在 `doc/README.md`。
+- 机制、词包契约、locale 契约、兼容事件、patch 策略或用户行为变化时，同步两版 README、`doc/架构/`、`doc/规格/`、`PROGRESS.md` 与必要 ADR；`README.md` / `README-zh.md` 顶部互链并保留 `README-ja.md` / `README-ko.md` 入口，英文贡献导航在 `doc/README.md`。
 - 两份变更日志都在本 GitHub 仓库维护：`CHANGELOG.md` 是英文发布记录，`CHANGELOG-zh.md` 是中文日常记录；两份只写用户可感知事实，不写验证日志、内部过程或纯文档整理。
 - 日常用中文把已完成的用户可感知变化写入 `CHANGELOG-zh.md`；准备发布（release）时按版本把同一版本的用户可感知条目同步进英文 `CHANGELOG.md`，两份都保留该版本记录，并核对版本、日期与 issue 链接。
 - `README.md` 是英文默认版（npm 默认展示），`README-zh.md` 是同包附带的中文版；两份 README 与两份 changelog 都随 npm 包发布。发布前用 `npm pack --dry-run --ignore-scripts --json` 核对清单包含 `README.md`、`README-zh.md`、`CHANGELOG.md`、`CHANGELOG-zh.md`。
 - 未经用户明确要求，不执行 commit、push、tag 或 npm publish；不得强推受保护分支。
-- 状态声明与它声明的事实同批落盘：`PLAN.md` 当前状态、CHANGELOG 的「已发布 / 待发布」、待办列表，必须与所述事实在同一个 commit（或紧随其后的下一个 commit）内更新；commit 前逐句自检「这份 diff 里的状态描述此刻是否为真」。已完成的待办立即删，不保留过期待办；发布态文本（如「已发布 + tag」）与 tag 同一发布单元，不提前提交。
+- 状态声明与它声明的事实同批落盘：`PROGRESS.md` 当前状态、CHANGELOG 的「已发布 / 待发布」、待办列表，必须与所述事实在同一个 commit（或紧随其后的下一个 commit）内更新；commit 前逐句自检「这份 diff 里的状态描述此刻是否为真」。已完成的待办立即删，不保留过期待办；发布态文本（如「已发布 + tag」）与 tag 同一发布单元，不提前提交。

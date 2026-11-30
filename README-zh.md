@@ -155,7 +155,7 @@ Tests       238 passed (238)
 | `src/core-hacks-locales/` | `core-hacks` 的 exact / substring 翻译包，以及单份语义层桥模板表 |
 | `tests/` | vitest 回归测试 |
 | `AGENTS.md` | 工程约定与契约边界 |
-| `PLAN.md` | 当前执行状态与接续位置（唯一正文） |
+| `PROGRESS.md` | 当前执行状态与接续位置（唯一正文） |
 | `doc/架构/` | 当前机制正文：三线结构、数据流、patch 边界 |
 | `doc/规格/` | 词典包键集契约（本项目的规格） |
 | `doc/references/` | 证据、验证记录与归档的历史版本适配流水 |

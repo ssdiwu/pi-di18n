@@ -177,7 +177,7 @@ Historical verification records and per-version adaptation logs live under [`doc
 | `src/core-hacks-locales/` | Exact/substring translation packs and the single semantic bridge template table for `core-hacks` |
 | `tests/` | vitest regression tests |
 | `AGENTS.md` | Engineering conventions and contract boundaries |
-| `PLAN.md` | Current execution status and resume point (single source of truth) |
+| `PROGRESS.md` | Current execution status and resume point (single source of truth) |
 | `doc/架构/` | Current mechanism: architecture, three-line data flow, patch boundaries |
 | `doc/规格/` | Dictionary-pack key contracts (the project's spec) |
 | `doc/references/` | Evidence, verification records, and archived per-version adaptation logs |
