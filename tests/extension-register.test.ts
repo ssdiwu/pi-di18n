@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import extension from "../index.ts";
+import { uninstallCoreHacks } from "../src/core-hacks.ts";
 
 describe("extension registration", () => {
 	it("registers lang command, locale tool, localized tool overrides, and compaction hooks", async () => {
@@ -93,6 +94,51 @@ describe("extension registration", () => {
 			const translated = localeTool.renderResult(renderResult, { expanded: true, isPartial: false }, theme).render(80).join("\n");
 			expect(translated).not.toContain("Current locale:");
 			expect(translated).not.toContain("Source: environment");
+		}
+	});
+
+	it.each([
+		["zh-CN", "core hacks：开"],
+		["zh-TW", "core hacks：開"],
+		["en", "core hacks: on"],
+	])("selects both /lang hacks actions through the %s labels", async (locale, on) => {
+		const stateDir = mkdtempSync(join(tmpdir(), "pi-di18n-hacks-test-"));
+		const previousStateDir = process.env.PI_DI18N_STATE_DIR;
+		process.env.PI_DI18N_STATE_DIR = stateDir;
+		const configPath = join(stateDir, "config.json");
+		writeFileSync(configPath, JSON.stringify({ locale }));
+		let handler: ((args: string, ctx: unknown) => Promise<void>) | undefined;
+		let requestApi: ((payload: any) => void) | undefined;
+		try {
+			extension({
+				events: {
+					on(name: string, listener: (payload: any) => void) {
+						if (name === "pi-core/i18n/requestApi") requestApi = listener;
+					},
+					emit() {},
+				},
+				on() {}, registerTool() {}, getCommands: () => [],
+				registerCommand(name: string, command: any) {
+					if (name === "lang") handler = command.handler;
+				},
+			} as any);
+			expect(handler).toBeTypeOf("function");
+			requestApi!({ reply: (api: any) => api.setLocale(locale) });
+			for (const index of [1, 0]) {
+				await handler!("hacks", { cwd: process.cwd(), ui: {
+					select: async (_title: string, options: string[]) => {
+						expect(options[0]).toBe(on);
+						return options[index];
+					},
+					notify() {},
+				} });
+				expect(JSON.parse(readFileSync(configPath, "utf8")).coreHacksEnabled).toBe(index === 0);
+			}
+		} finally {
+			await uninstallCoreHacks();
+			if (previousStateDir === undefined) delete process.env.PI_DI18N_STATE_DIR;
+			else process.env.PI_DI18N_STATE_DIR = previousStateDir;
+			rmSync(stateDir, { recursive: true, force: true });
 		}
 	});
 });

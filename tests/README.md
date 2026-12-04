@@ -24,6 +24,7 @@
 | [cache-miss-notice-patch.test.ts](./cache-miss-notice-patch.test.ts) | `addCacheMissNotice` core patch：聊天区本地化与 TUI 异常 fail-soft。 |
 | [model-i18n.test.ts](./model-i18n.test.ts) | Pi 0.81 `/model` 后台目录刷新状态文案的 zh-CN 本地化，保留动态 provider/计数值。 |
 | [tool-output-status-i18n.test.ts](./tool-output-status-i18n.test.ts) | Pi 0.83 工具输出展开/折叠状态提示在全部维护语言包及 zh-TW legacy 路径中的本地化。 |
+| [core-hacks-robustness.test.ts](./core-hacks-robustness.test.ts) | Pi 1.8.0 延迟构造、颜色保留、会话和扩展内容保护、八种快捷键表词包覆盖。 |
 | [llama-custom-ui.test.ts](./llama-custom-ui.test.ts) | `showExtensionCustom` 自定义组件 render 本地化与 render 异常 fail-soft 降级（原为 Pi 0.81 `/llama`，机制保留）。 |
 | [pi-15x-compat.test.ts](./pi-15x-compat.test.ts) | Pi 1.5.x 兼容：`/thinking`、`/bug` 命令、selector hint 行、`/hotkeys` 表与 zh-CN 词典覆盖。 |
 | [core-hacks-locale-alignment.test.ts](./core-hacks-locale-alignment.test.ts) | core-hacks 词典包契约：en 为空、各语言覆盖 zh-CN 键集、zh-TW 术语校验。 |
@@ -37,5 +38,5 @@
 npm test
 ```
 
-- `settings-localization.test.ts` 保留 Pi 0.83 旧措辞的翻译断言（legacy 语言包仍覆盖），同时断言当前版本措辞。
+- `settings-localization.test.ts` 验证 Pi 1.8 的通知设置和当前措辞，并验证列表值保持 Pi 原始值。
 - `fallback-notice.test.ts` 在隔离状态下从实际 session_start 入口核对维护语言的回退通知，core patch 与预翻译边界替代，不访问用户状态或模型。

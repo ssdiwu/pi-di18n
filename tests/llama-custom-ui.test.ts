@@ -32,10 +32,10 @@ describe("Pi 0.81 /llama showExtensionCustom localization", () => {
 		expect(InteractiveMode?.prototype?.showExtensionCustom?.__pi_i18n_patched__).toBe(true);
 
 		// Simulate a custom component (e.g. LlamaView) whose render() returns fixed English lines.
-		const component = {
+		const component = new class LlamaView {
 			render(_w: number) {
 				return ["llama.cpp models", "Loading model", "Download model…"];
-			},
+			}
 		};
 
 		// Patched showExtensionCustom wraps the factory and patches the returned component's
@@ -66,7 +66,9 @@ describe("Pi 0.81 /llama showExtensionCustom localization", () => {
 		mode.ui = { setFocus() {}, requestRender() {}, showOverlay() { return {}; }, hideOverlay() {} };
 
 		// render returns lines; localization (tUiLine) must not lose them if it throws.
-		const component = { render: () => ["llama.cpp models", "Download model…"] };
+		const component = new class LlamaView {
+			render = () => ["llama.cpp models", "Download model…"];
+		};
 
 		await mode.showExtensionCustom((_t: any, _th: any, _kb: any, close: any) => {
 			setTimeout(close, 0);

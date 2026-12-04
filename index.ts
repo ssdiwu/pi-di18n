@@ -540,13 +540,14 @@ export default function i18nExtension(pi: ExtensionAPI): void {
 	}
 
 	async function commandHacks(_args: string, ctx: any): Promise<void> {
-		const enabled = await ctx.ui.select(i18n.t("pi.language.dialog.title"), [i18n.t("pi.i18n.hacks.option.on"), i18n.t("pi.i18n.hacks.option.off")]);
-		if (!enabled) return;
-		if (enabled.endsWith("on")) {
+		const on = i18n.t("pi.i18n.hacks.option.on");
+		const off = i18n.t("pi.i18n.hacks.option.off");
+		const choice = await ctx.ui.select(i18n.t("pi.language.dialog.title"), [on, off]);
+		if (choice === on) {
 			saveUserI18nConfig({ coreHacksEnabled: true });
 			const res = await installCoreHacks(i18n as unknown as I18nApi);
 			ctx.ui.notify(res.ok ? "core hacks enabled" : `core hacks failed: ${res.reason}`, res.ok ? "info" : "warning");
-		} else {
+		} else if (choice === off) {
 			saveUserI18nConfig({ coreHacksEnabled: false });
 			const res = await uninstallCoreHacks();
 			ctx.ui.notify(res.ok ? "core hacks disabled" : `core hacks disable failed: ${res.reason}`, res.ok ? "info" : "warning");

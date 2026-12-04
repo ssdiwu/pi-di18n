@@ -45,13 +45,17 @@ describe("core-hacks 词典包对齐", () => {
 		}
 	});
 
-	it("keeps the legacy pi ≤0.83 anchors the legacy table still owns", () => {
-		// 这些键在 pi 1.1.0 后 zh-CN 已改措辞；其余语言与 zh-TW 沿用 legacy 措辞，
-		// 且被 settings-localization.test.ts 的 LEGACY_SETTINGS 断言保护。
-		const legacyAnchor = "Show transcript notices for significant prompt-cache misses";
+	it("drops replaced settings and thinking text from the exact packs", () => {
 		for (const file of PACK_FILES) {
-			if (file === "zh-CN.json") continue;
-			expect(readPack(file).exact[legacyAnchor], `${file}: ${legacyAnchor}`).toBeTypeOf("string");
+			const { exact } = readPack(file);
+			for (const legacy of [
+				"Cache miss notices",
+				"Show transcript notices for significant prompt-cache misses",
+				"Show transcript notices for cache costs and provider recovery diagnostics",
+				"Maximum reasoning (~32k tokens)",
+			]) {
+				expect(exact, file).not.toHaveProperty(legacy);
+			}
 		}
 	});
 

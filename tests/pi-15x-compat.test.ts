@@ -39,16 +39,16 @@ describe("pi 1.5.x compatibility", () => {
 
 	it("localizes selector hint lines produced by pi-tui Text components", () => {
 		const i18n = makeI18n();
-		expect(translateUiLineForTest(i18n as any, "Enter to select · Esc to go back")).toBe("Enter 选择 · Esc 返回");
-		expect(translateUiLineForTest(i18n as any, "Type to filter · Enter to select · Esc to go back")).toBe(
-			"输入筛选 · Enter 选择 · Esc 返回",
+		expect(translateUiLineForTest(i18n as any, "enter to select · escape to go back")).toBe("enter 选择 · Esc 返回");
+		expect(translateUiLineForTest(i18n as any, "Type to filter · enter to select · escape to go back")).toBe(
+			"输入筛选 · enter 选择 · Esc 返回",
 		);
 		expect(
 			translateUiLineForTest(i18n as any, "Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel"),
 		).toBe("Enter 选择 · Ctrl+S 设为默认 · Esc/Ctrl+C 取消");
 		// Pi 1.7 removed this UI fragment; its dangerous exact key is intentionally gone.
 		expect(translateUiLineForTest(i18n as any, "Enter/Space to change")).toBe("Enter/Space to change");
-		expect(translateUiLineForTest(i18n as any, "Esc to cancel")).toBe("Esc 取消");
+		expect(translateUiLineForTest(i18n as any, "escape cancel")).toBe("escape 取消");
 	});
 
 	it("installs a primary slash-description patch against the pi 1.5.2 bundle layout", async () => {

@@ -58,14 +58,14 @@ const BATCH_TWO_CASES = [
 
 const CASES = [
 	{
-		source: "Error: boom",
-		zhCN: "错误：boom",
-		zhTW: "錯誤：boom",
+		source: "Replace current session with /tmp/test.jsonl?",
+		zhCN: "将当前会话替换为 /tmp/test.jsonl？",
+		zhTW: "將目前工作階段替換為 /tmp/test.jsonl？",
 	},
 	{
-		source: "Warning: careful",
-		zhCN: "警告：careful",
-		zhTW: "警告：careful",
+		source: "Failed to import session: File not found: /tmp/test.jsonl",
+		zhCN: "导入会话失败：File not found: /tmp/test.jsonl",
+		zhTW: "匯入工作階段失敗：File not found: /tmp/test.jsonl",
 	},
 	{
 		source: "Running... (escape to cancel)",
@@ -153,23 +153,13 @@ describe("semantic bridge", () => {
 		expect(output).not.toContain("pi.tui.");
 	});
 
-	it("falls back to exact behavior when Error appears inside a longer line", () => {
-		const i18n = api("zh-CN", { messages: KEY_MESSAGES });
-		expect(translateUiLineForTest(i18n, "prefix Error: boom")).toBe("prefix 错误： boom");
-	});
-
-	it("falls back to exact when the active locale lacks the semantic key", () => {
-		const i18n = api("de", { fallbackLocale: "de" });
-		expect(i18n.t("pi.tui.error", { message: "boom" })).toBe("pi.tui.error");
-		const output = translateUiLineForTest(i18n, "Error: boom");
-		expect(output).toBe("Fehler: boom");
-		expect(output).not.toContain("pi.tui.");
-	});
-
-	it("also preserves exact coverage when en fallback reconstructs the English source", () => {
-		const i18n = api("de");
-		expect(i18n.t("pi.tui.error", { message: "boom" })).toBe("Error: boom");
-		expect(translateUiLineForTest(i18n, "Error: boom")).toBe("Fehler: boom");
+	it("preserves the source when the import confirmation translation is unavailable", () => {
+		const source = "Replace current session with /tmp/test.jsonl?";
+		const i18n = new I18nRegistry({ locale: "de", fallbackLocale: "de" });
+		const bundle = loadBundle("de");
+		delete bundle.messages["pi.tui.import.confirm"];
+		i18n.registerBundle(bundle);
+		expect(translateUiLineForTest(i18n, source)).toBe(source);
 	});
 
 	it("removes obsolete to-change fragments without polluting ordinary prose", () => {
@@ -182,22 +172,9 @@ describe("semantic bridge", () => {
 		expect(translateUiLineForTest(api("zh-CN"), source)).toBe(source);
 	});
 
-	it("runs the semantic layer before the zh-CN exact pack", () => {
-		const i18n = api("zh-CN", { messages: { "pi.tui.error": "橋接：{message}" } });
-		expect(translateUiLineForTest(i18n, "Error: boom")).toBe("橋接：boom");
-	});
-
-	it("runs the semantic layer before the zh-TW legacy table", () => {
-		const i18n = api("zh-TW", { messages: { "pi.tui.error": "橋接：{message}" } });
-		expect(translateUiLineForTest(i18n, "Error: boom")).toBe("橋接：boom");
-	});
-
-	it("keeps zh-CN warning postprocessing idempotent", () => {
-		const i18n = api("zh-CN");
-		const once = translateUiLineForTest(i18n, "Warning: careful");
-		expect(once).toBe("警告：careful");
-		expect(translateUiLineForTest(i18n, once)).toBe(once);
-		expect(once).not.toContain("警告警告");
+	it.each(["zh-CN", "zh-TW"])("runs the %s semantic bridge before other layers", (locale) => {
+		const i18n = api(locale, { messages: { "pi.tui.status.running": "橋接：{key}" } });
+		expect(translateUiLineForTest(i18n, "Running... (escape to cancel)")).toBe("橋接：Esc");
 	});
 
 	it("preserves a whole-line dim ANSI wrapper around saveCancel", () => {
@@ -236,8 +213,8 @@ describe("semantic bridge", () => {
 
 	it("does not let a KEY placeholder swallow a prose prefix before selectBack", () => {
 		const i18n = api("zh-CN", { messages: KEY_MESSAGES });
-		const source = "Type to filter · Enter to select · Esc to go back";
-		expect(translateUiLineForTest(i18n, source)).toBe("输入筛选 · Enter 选择 · Esc 返回");
+		const source = "Please press Enter to select · Esc to go back";
+		expect(translateUiLineForTest(i18n, source)).toBe("Please press Enter 选择 · Esc 返回");
 		const point = getCoreProbeDebug().points.find((entry) => entry.id === "semantic-bridge");
 		expect(point?.hits ?? 0).toBe(0);
 	});
@@ -264,7 +241,7 @@ describe("semantic bridge", () => {
 
 	it("records a probe hit only for a successful semantic translation", () => {
 		const i18n = api("zh-CN");
-		translateUiLineForTest(i18n, "Warning: careful");
+		translateUiLineForTest(i18n, "Failed to import session: File not found");
 		const point = getCoreProbeDebug().points.find((entry) => entry.id === "semantic-bridge");
 		expect(point).toMatchObject({ id: "semantic-bridge", hits: 1, translated: 1 });
 	});
@@ -274,8 +251,25 @@ describe("semantic bridge", () => {
 		const first = getSemanticBridgeCompileDebugForTest();
 		for (const { source } of CASES) translateUiLineForTest(i18n, source);
 		const second = getSemanticBridgeCompileDebugForTest();
-		expect(first).toEqual({ templates: 13, compiled: 13, compileCount: 1 });
+		const { templates } = JSON.parse(readFileSync(join(process.cwd(), "src/core-hacks-locales/semantic-bridge.json"), "utf8"));
+		expect(first).toEqual({ templates: templates.length, compiled: templates.length, compileCount: 1 });
 		expect(second).toEqual(first);
+	});
+
+	it("localizes the capitalized Pi thinking shortcut while preserving the English source in en", () => {
+		const source = "Shift+Tab cycles thinking levels in-session";
+		expect(translateUiLineForTest(api("zh-CN"), source)).toBe("Shift+Tab 在会话内切换思考等级");
+		expect(translateUiLineForTest(api("en"), source)).toBe(source);
+	});
+
+	it("keeps the provider and raw reason in the translated reasoning-drop notice", () => {
+		const source = "OpenAI dropped 2 reasoning items: prefix_mismatch (details in session)";
+		expect(translateUiLineForTest(api("zh-CN"), source)).toBe("OpenAI 丢弃了 2 个推理项: prefix_mismatch（详见会话）");
+	});
+
+	it("translates an unresolved stored key inside the styled login status row", () => {
+		const source = "OpenAI • \x1b[31mstored key did not resolve\x1b[39m";
+		expect(translateUiLineForTest(api("zh-CN"), source)).toBe("OpenAI • \x1b[31m已保存的密钥无法解析\x1b[39m");
 	});
 
 	it("ships an en baseline and matching placeholders for every template", () => {

@@ -57,10 +57,10 @@ describe("core-hacks slash command patch", () => {
 		expect(translateUiLineForTest(i18n as any, "No matching providers")).toBe("没有匹配的提供商");
 		expect(translateUiLineForTest(i18n as any, " ✓ configured")).toBe(" ✓ 已配置");
 		expect(translateUiLineForTest(i18n as any, " • not configured")).toBe(" • 未配置");
-		expect(translateUiLineForTest(i18n as any, "Error: Failed to export session: Nothing to export yet - start a conversation first")).toBe("错误：导出会话失败：还没有可导出的会话，请先开始对话");
-		expect(translateUiLineForTest(i18n as any, "Error: Usage: /import <path.jsonl>")).toBe("错误：用法：/import <path.jsonl>");
-		expect(translateUiLineForTest(i18n as any, "Error: No agent messages to copy yet.")).toBe("错误：还没有可复制的 agent 消息。");
-		expect(translateUiLineForTest(i18n as any, "Warning: Usage: /name <name>")).toBe("警告：用法：/name <name>");
+		expect(translateUiLineForTest(i18n as any, "Failed to export session: Nothing to export yet - start a conversation first")).toBe("导出会话失败：还没有可导出的会话，请先开始对话");
+		expect(translateUiLineForTest(i18n as any, "Usage: /import <path.jsonl>")).toBe("用法：/import <path.jsonl>");
+		expect(translateUiLineForTest(i18n as any, "No agent messages to copy yet.")).toBe("暂无可复制的代理消息。");
+		expect(translateUiLineForTest(i18n as any, "Usage: /name <name>")).toBe("用法：/name <name>");
 		expect(translateUiLineForTest(i18n as any, " tab scope · re:<pattern> regex · \"phrase\" exact")).toBe(" tab 范围 · re:<模式> 正则 · \"短语\" 精确");
 		expect(translateUiLineForTest(i18n as any, "tab scope · re:<模式> 正则 · \"短语\" 精确")).toBe("tab 范围 · re:<模式> 正则 · \"短语\" 精确");
 		expect(translateUiLineForTest(i18n as any, " ctrl+s sort · ctrl+n named · ctrl+d delete · ctrl+p path (off) · ctrl+r rename")).toBe(" ctrl+s 排序 · ctrl+n 命名 · ctrl+d 删除 · ctrl+p 路径（关） · ctrl+r 重命名");
@@ -96,7 +96,7 @@ describe("core-hacks slash command patch", () => {
 			"会话信息",
 			"消息",
 			"总计： 138",
-			"用户： 4",
+			"User: 4",
 			"助手： 61",
 			"工具： 73 次调用，73 个结果",
 			"令牌",

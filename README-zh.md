@@ -16,9 +16,9 @@
 
 ## 功能
 
-- **完整 TUI 本地化**：保留 `core-hacks`，运行时 patch pi 内部渲染路径，覆盖按钮、selector、状态消息和内置 slash 命令描述。
+- **完整 TUI 本地化**：保留 `core-hacks`，运行时 patch pi 内部渲染路径，覆盖按钮、selector、状态消息和内置 slash 命令描述。Pi 1.8.0 的会话预览、可编辑文字及扩展提供的对话框与通知正文按原文显示。内置会话标签和 `/import` 确认框使用所选语言。
 - **语义层 TUI 模板**：稳定的英文模板先经 locale bundle key 翻译，再走 exact 包；新增状态与帮助文案不再需要复制到每份 exact 包。
-- **slash 命令描述修复**：为 pi 0.79 的内置 slash 命令补齐 `pi.slash.<name>.description`，包括 `zh-CN`。
+- **slash 命令描述**：为 Pi 内置 slash 命令提供 `pi.slash.<name>.description` 译文。
 - **session selector 翻译**：覆盖 `Resume Session`、`Threaded`、`Recent`、`Fuzzy`、删除提示等可见文案。
 - **不侵入状态栏**：不替换 pi 原生 footer/status bar，保留模型、目录、token、git、worktree 等状态信息。
 - **runtime UI description 本地化**：异步本地化扩展、提示词模板、skill 命令在 autocomplete UI 里的说明，并写入本地缓存，不阻塞渲染。
@@ -131,11 +131,11 @@ npm test
 npm pack --dry-run
 ```
 
-当前验证基线：
+词包对齐与终端界面冒烟检查：
 
-```text
-Test Files  35 passed (35)
-Tests       238 passed (238)
+```bash
+node scripts/verify-core-hacks-locales.mjs --check
+python3 scripts/tui-smoke.py
 ```
 
 历史验证记录与各版本适配流水见 [`doc/references/`](https://github.com/ssdiwu/pi-di18n/tree/HEAD/doc/references/)。
@@ -165,9 +165,9 @@ Tests       238 passed (238)
 
 ## 兼容性
 
-当前基线是 `@earendil-works/pi-coding-agent` 1.6.0。早期基线（0.83.x、1.1.0）仍受支持：运行时 patch 会解析 1.1.0 起的 bundle 布局，旧版本回退到普通 `dist/` 模块。
+当前唯一受支持的基线是 `@earendil-works/pi-coding-agent` 1.8.0。
 
-pi 目前没有原生完整 TUI i18n API。因此 TUI 本地化依赖 best-effort 的 `core-hacks` patch pi 内部渲染路径。每次 pi 升级后请运行：
+Pi 终端界面通过 `core-hacks` 补丁翻译内部渲染文案。使用 `/lang hacks` 可在当前 Pi 进程关闭或重新启用补丁。每次 Pi 升级后请运行以下命令。
 
 ```text
 /lang debug

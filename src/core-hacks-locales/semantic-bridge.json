@@ -2,15 +2,30 @@
   "version": 1,
   "templates": [
     {
-      "key": "pi.tui.error",
-      "pattern": "Error: {message}",
+      "key": "pi.tui.import.succeeded",
+      "pattern": "Session imported from: {path}",
       "params": {
-        "message": "message"
+        "path": "path"
       }
     },
     {
-      "key": "pi.tui.warning",
-      "pattern": "Warning: {message}",
+      "key": "pi.tui.session.toolCounts",
+      "pattern": "{calls} calls, {results} results",
+      "params": {
+        "calls": "calls",
+        "results": "results"
+      }
+    },
+    {
+      "key": "pi.tui.import.confirm",
+      "pattern": "Replace current session with {path}?",
+      "params": {
+        "path": "path"
+      }
+    },
+    {
+      "key": "pi.tui.import.failed",
+      "pattern": "Failed to import session: {message}",
       "params": {
         "message": "message"
       }
@@ -93,6 +108,544 @@
       "params": {
         "selectKey": "KEY",
         "backKey": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.settings.notices",
+      "pattern": "Notices",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.notices.description",
+      "pattern": "Notices about cache misses, cache warming, compaction costs and dropped reasoning",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.cacheMisses",
+      "pattern": "Cache misses",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.cacheMisses.description",
+      "pattern": "Show a notice when a response re-bills a significant part of the prompt cache",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.cacheWarmingNotice.description",
+      "pattern": "Show the cost of cache warming requests",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.compactionCosts",
+      "pattern": "Compaction costs",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.compactionCosts.description",
+      "pattern": "Show the cost of compactions and branch summaries",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.reasoningDrops",
+      "pattern": "Reasoning drops",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.reasoningDrops.description",
+      "pattern": "Show a notice when a provider drops reasoning items from a request",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.anthropicExtraUsage",
+      "pattern": "Anthropic extra usage",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.settings.anthropicExtraUsage.description",
+      "pattern": "Warn when Anthropic subscription auth may use paid extra usage",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.status.working",
+      "pattern": "Working",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.status.starting",
+      "pattern": "Startup is still in progress",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.startup.docs",
+      "pattern": "Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.createFailed",
+      "pattern": "Failed to create session",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.forkFailed",
+      "pattern": "Failed to fork session",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.resumeFailed",
+      "pattern": "Failed to resume session",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.cloneEmpty",
+      "pattern": "Nothing to clone yet",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.cloned",
+      "pattern": "Cloned to new session",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.resumeIn",
+      "pattern": "Resumed session in {path}",
+      "params": {
+        "path": "path"
+      }
+    },
+    {
+      "key": "pi.tui.session.forkedIn",
+      "pattern": "Forked into new session {session} in {path}",
+      "params": {
+        "session": "session",
+        "path": "path"
+      }
+    },
+    {
+      "key": "pi.tui.session.treeBusy",
+      "pattern": "Wait for the current compaction or tree navigation to finish before navigating the session tree.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.currentPoint",
+      "pattern": "Already at this point",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.branchCancelled",
+      "pattern": "Branch summarization cancelled",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.compactionMissing",
+      "pattern": "Completed compaction is missing from the session context",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.compactionBilled",
+      "pattern": "Compaction: {amount} tokens billed",
+      "params": {
+        "amount": "amount"
+      }
+    },
+    {
+      "key": "pi.tui.session.compactionBilledCost",
+      "pattern": "Compaction: {amount} tokens billed {cost}",
+      "params": {
+        "amount": "amount",
+        "cost": "cost"
+      }
+    },
+    {
+      "key": "pi.tui.session.branchBilled",
+      "pattern": "Branch summary: {amount} tokens billed",
+      "params": {
+        "amount": "amount"
+      }
+    },
+    {
+      "key": "pi.tui.session.branchBilledCost",
+      "pattern": "Branch summary: {amount} tokens billed {cost}",
+      "params": {
+        "amount": "amount",
+        "cost": "cost"
+      }
+    },
+    {
+      "key": "pi.tui.model.refreshTimeout",
+      "pattern": "Model refresh timed out; showing cached models.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.refreshComplete",
+      "pattern": "Model catalogs refreshed.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.refreshError",
+      "pattern": "Could not refresh model catalogs: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.model.refreshing",
+      "pattern": "Refreshing model catalogs…",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.refreshProviderError",
+      "pattern": "Could not refresh {providers}; showing cached models.",
+      "params": {
+        "providers": "providers"
+      }
+    },
+    {
+      "key": "pi.tui.model.oneAvailable",
+      "pattern": "Only one model available",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.oneInScope",
+      "pattern": "Only one model in scope",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.noMethods",
+      "pattern": "No login methods available.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.noProviders",
+      "pattern": "No login providers available.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.noAccountProviders",
+      "pattern": "No account providers available.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.cancelled",
+      "pattern": "Login cancelled",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.readFailed",
+      "pattern": "Could not read stored credentials: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.auth.noStored",
+      "pattern": "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables and models.json config are unchanged.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.waiting",
+      "pattern": "Waiting for authentication...",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.codeCopied",
+      "pattern": "Code copied to clipboard",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.auth.copyCode",
+      "pattern": "Copy code manually",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.hint.filterSelectBack",
+      "pattern": "Type to filter · {selectKey} to select · {backKey} to go back",
+      "params": {
+        "selectKey": "KEY",
+        "backKey": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.hint.selectDefaultCancel",
+      "pattern": "{selectKey} to select · {saveKey} to set as default · {cancelKey} to cancel",
+      "params": {
+        "selectKey": "KEY",
+        "saveKey": "KEY",
+        "cancelKey": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.hint.cycleThinking",
+      "pattern": "{key} cycles thinking levels in-session",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.settings.defaultThinking.description",
+      "pattern": "Override the default thinking level for specific models. {key} cycles in-session.",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.settings.fullscreenCopy.description",
+      "pattern": "Automatically copy selected text in fullscreen mode; disable to copy selections with {key}",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.settings.followUp.description",
+      "pattern": "{key} queues follow-up messages until agent stops. 'one-at-a-time': deliver one, wait for response. 'all': deliver all at once.",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.theme.system",
+      "pattern": "Theme created from your terminal's colors",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.theme.automatic",
+      "pattern": "Use separate themes for light and dark terminal appearance",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.theme.choose",
+      "pattern": "Select a theme, or choose automatic to follow terminal appearance.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.theme.choosePair",
+      "pattern": "Choose themes for terminal light and dark appearance.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.theme.chooseLight",
+      "pattern": "Select the theme to use for light terminal appearance",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.theme.chooseDark",
+      "pattern": "Select the theme to use for dark terminal appearance",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.dialog.apply",
+      "pattern": "Apply",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.searchRefreshTimeout",
+      "pattern": "Model refresh timed out; searching cached models.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.model.searchRefreshFailed",
+      "pattern": "Could not refresh {providers}; searching cached models.",
+      "params": {
+        "providers": "providers"
+      }
+    },
+    {
+      "key": "pi.tui.session.treeCopyEmpty",
+      "pattern": "Selected entry has no text to copy",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.treeCopied",
+      "pattern": "Copied selected message to clipboard",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.copyEmpty",
+      "pattern": "No agent messages to copy yet.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.notAllowedDelete",
+      "pattern": "Cannot delete the currently active session",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.trashed",
+      "pattern": "Session moved to trash",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.session.noNamed",
+      "pattern": "No named sessions found. Press {key} to show all.",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.session.deleteFailed",
+      "pattern": "Failed to delete: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.session.loadFailed",
+      "pattern": "Failed to load sessions: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.warning.reloadResponse",
+      "pattern": "Wait for the current response to finish before reloading.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.warning.reloadCompaction",
+      "pattern": "Wait for compaction to finish before reloading.",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.warning.closeOverlays",
+      "pattern": "Close active overlays before changing TUI mode",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.error.reload",
+      "pattern": "Reload failed: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.error.paste",
+      "pattern": "Failed to paste from clipboard: {error}",
+      "params": {
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.error.clipboardPath",
+      "pattern": "Clipboard file path contains control characters",
+      "params": {}
+    },
+    {
+      "key": "pi.tui.status.retryFailed",
+      "pattern": "Retry failed after {count} attempts: {error}",
+      "params": {
+        "count": "count",
+        "error": "error"
+      }
+    },
+    {
+      "key": "pi.tui.startup.restart",
+      "pattern": "Restart with `{command}` to continue this session.",
+      "params": {
+        "command": "command"
+      }
+    },
+    {
+      "key": "pi.tui.status.summarizingBranch",
+      "pattern": "Summarizing branch... ({key} to cancel)",
+      "params": {
+        "key": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.notice.thinkingSingle",
+      "pattern": "Anthropic dropped {count} thinking block (details in session)",
+      "params": {
+        "count": "count"
+      }
+    },
+    {
+      "key": "pi.tui.notice.thinkingSingleReasons",
+      "pattern": "Anthropic dropped {count} thinking block: {reasons} (details in session)",
+      "params": {
+        "count": "count",
+        "reasons": "reasons"
+      }
+    },
+    {
+      "key": "pi.tui.notice.thinkingPlural",
+      "pattern": "Anthropic dropped {count} thinking blocks (details in session)",
+      "params": {
+        "count": "count"
+      }
+    },
+    {
+      "key": "pi.tui.notice.thinkingPluralReasons",
+      "pattern": "Anthropic dropped {count} thinking blocks: {reasons} (details in session)",
+      "params": {
+        "count": "count",
+        "reasons": "reasons"
+      }
+    },
+    {
+      "key": "pi.tui.notice.reasoningSingle",
+      "pattern": "OpenAI dropped {count} reasoning item (details in session)",
+      "params": {
+        "count": "count"
+      }
+    },
+    {
+      "key": "pi.tui.notice.reasoningSingleReasons",
+      "pattern": "OpenAI dropped {count} reasoning item: {reasons} (details in session)",
+      "params": {
+        "count": "count",
+        "reasons": "reasons"
+      }
+    },
+    {
+      "key": "pi.tui.notice.reasoningPlural",
+      "pattern": "OpenAI dropped {count} reasoning items (details in session)",
+      "params": {
+        "count": "count"
+      }
+    },
+    {
+      "key": "pi.tui.notice.reasoningPluralReasons",
+      "pattern": "OpenAI dropped {count} reasoning items: {reasons} (details in session)",
+      "params": {
+        "count": "count",
+        "reasons": "reasons"
+      }
+    },
+    {
+      "key": "pi.tui.startup.helpShort",
+      "pattern": "Press {keyName} to show full startup help.",
+      "params": {
+        "keyName": "keyName"
+      }
+    },
+    {
+      "key": "pi.tui.model.unknownThinking",
+      "pattern": "Unknown thinking level \"{level}\". Available levels: {levels}.",
+      "params": {
+        "level": "level",
+        "levels": "levels"
+      }
+    },
+    {
+      "key": "pi.tui.warning.untrustedProject",
+      "pattern": "This project is not trusted. Project {dir} resources and packages are ignored. Use /trust to save a trust decision, then restart pi.",
+      "params": {
+        "dir": "dir"
+      }
+    },
+    {
+      "key": "pi.tui.hint.settingsChangeCancel",
+      "pattern": "{changeKey} to change · {cancelKey} to cancel",
+      "params": {
+        "changeKey": "KEY",
+        "cancelKey": "KEY"
+      }
+    },
+    {
+      "key": "pi.tui.hint.settingsSearchChangeCancel",
+      "pattern": "Type to search · {changeKey} to change · {cancelKey} to cancel",
+      "params": {
+        "changeKey": "KEY",
+        "cancelKey": "KEY"
       }
     }
   ]

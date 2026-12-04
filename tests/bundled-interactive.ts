@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 const chunks = join(process.cwd(), "node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks");
 const filename = readdirSync(chunks).find(name => name.endsWith(".js") && readFileSync(join(chunks, name), "utf8").includes("InteractiveMode=class"));
 if (!filename) throw new Error("Pi interactive runtime chunk missing");
-export const { InteractiveMode, LoginDialogComponent } = await import(pathToFileURL(join(chunks, filename)).href);
+export const { InteractiveMode, LoginDialogComponent, SessionSelectorComponent, TreeSelectorComponent } = await import(pathToFileURL(join(chunks, filename)).href);
 
 export function commandDescription(name: string): string {
 	const provider = InteractiveMode.prototype.createBaseAutocompleteProvider.call({

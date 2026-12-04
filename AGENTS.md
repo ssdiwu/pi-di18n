@@ -5,7 +5,7 @@
 - 默认中文，称呼 507。先读 `README.md`、`PROGRESS.md`、`doc/README.md`；按当前范围读取，不重复灌入全部历史。
 - `doc/架构/` 是当前机制的唯一正文，`doc/规格/` 是词包键集契约的唯一正文，`PROGRESS.md` 是当前执行状态与接续位置的唯一正文，`doc/references/` 只保存来源与证据。不得把建议写成已确认，或把测试通过写成真实交付。
 - `doc/决策档案/` 是难逆转决策的刻碑，修订以「后记」追加；`doc/经验笔记.md` 收可改做法与避坑经验。本机原始现场放 `.artifacts/`（Git 忽略）。
-- Pi 版本兼容、词包文案与 locale 契约以实际安装版本、词包内容和验证结果为准；core-hacks 是对 Pi 内部实现的 best-effort patch，不是稳定公开 API，每次 Pi 升级都从实际包版本和产物重新探测，匹配失败安全降级。
+- 唯一支持基线是 Pi 1.8.0。词包文案与 locale 契约以基线实际安装产物、词包内容和验证结果为准；core-hacks 是对 Pi 内部实现的 best-effort patch，不是稳定公开 API，每次 Pi 升级都从实际包版本和产物重新探测，匹配失败安全降级。
 
 ## 所有权与实施
 
@@ -19,10 +19,10 @@
 
 ## 验证
 
-- 自动测试：`npm test`；打包：`npm pack --dry-run`；词典对齐：`node scripts/verify-core-hacks-locales.mjs --check`；真实 TUI 冒烟：`python3 scripts/tui-smoke.py`（底层是 `scripts/tui_probe.py`，自写真机探针请复用它：`PiTui(pi="/opt/homebrew/bin/pi")` 或 `PiTui(pi="1.6")` 跑仓库内 1.6，已封装 pty 启动 / 入口 / 隔离目录三个坑）。
+- 自动测试：`npm test`；打包：`npm pack --dry-run`；词典对齐：`node scripts/verify-core-hacks-locales.mjs --check`；真实 TUI 冒烟：`python3 scripts/tui-smoke.py`（底层是 `scripts/tui_probe.py`，自写真机探针请复用它：`PiTui(pi="/opt/homebrew/bin/pi")`，传入隔离的 `agent_dir` 或通过环境变量指定）。
 - 涉及 core-hacks、slash 命令或 TUI patch 时，另在真实 Pi 会话执行 `/lang debug`、`/lang probe` 和目标语言切换；未做真实 TUI 验证时明确说明。
 - 自动测试、词典对齐、TUI 冒烟与真实会话行为是不同证据，不互相代替；证据落 `doc/references/`，本机原始现场落 `.artifacts/`。
-- 本节是硬清单：自写的探针脚本不能替代清单项；每完成一个阶段对照本节逐项勾一遍，发布前再对账一次（`npm pack` 清单、标准冒烟、两版真机缺一不可）。
+- 本节是硬清单：自写的探针脚本不能替代清单项；每完成一个阶段对照本节逐项勾一遍，发布前再对账一次（`npm pack` 清单、标准冒烟、基线真机缺一不可）。
 - Pi 升级后先跑全套验证再改锚点；不通过调宽断言或换数据掩盖失败。
 
 ## 文档与 Git

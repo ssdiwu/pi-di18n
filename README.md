@@ -16,7 +16,7 @@
 
 ## Features
 
-- **Full TUI localization** — keeps `core-hacks` to runtime-patch pi internal render paths, covering UI labels, selectors, status messages, and built-in slash-command descriptions.
+- **Full TUI localization** — keeps `core-hacks` to runtime-patch pi internal render paths, covering UI labels, selectors, status messages, and built-in slash-command descriptions. On Pi 1.8.0, session previews, editable text, and extension-provided dialog and notification text are displayed verbatim. Built-in session labels and the `/import` prompt use the selected language.
 - **Semantic TUI templates** — stable English templates resolve through locale bundle keys before exact packs, so new status and help strings do not need duplicated entries in every exact pack.
 - **Slash-command description fix** — ships `pi.slash.<name>.description` bundle keys for all built-in slash commands, localized in every maintained locale.
 - **Session selector translation** — covers visible `session-selector` strings such as `Resume Session`, `Threaded`, `Recent`, `Fuzzy`, and delete prompts.
@@ -187,9 +187,9 @@ Historical verification records and per-version adaptation logs live under [`doc
 
 ## Compatibility
 
-The baseline target is `@earendil-works/pi-coding-agent` 1.6.0. Earlier baselines (0.83.x, 1.1.0) are still supported: the runtime patches resolve the bundle layout Pi ships since 1.1.0 and fall back to the plain `dist/` modules for older builds.
+The supported baseline is `@earendil-works/pi-coding-agent` 1.8.0.
 
-pi currently has no native full TUI i18n API. TUI localization therefore depends on best-effort `core-hacks` that patch pi internal render paths. After every pi upgrade, run:
+Pi TUI localization uses `core-hacks` to patch internal render paths. Use `/lang hacks` to turn the patches off or back on in the current Pi process. After every Pi upgrade, run:
 
 ```text
 /lang debug

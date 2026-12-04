@@ -10,6 +10,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 
 EXT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -20,7 +21,7 @@ def main() -> int:
     parser.add_argument("--timeout-per-step", type=float, default=10.0)
     args = parser.parse_args()
 
-    screen_path = "/tmp/pi-di18n-tui-smoke-screen.log"
+    screen_path = os.path.join(tempfile.gettempdir(), "pi-di18n-tui-smoke-screen.log")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from tui_probe import PiTui
     tui = PiTui(pi=args.pi, rows=40, cols=120, boot_wait=2.0).__enter__()

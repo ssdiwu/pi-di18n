@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { I18nApi } from "./types";
 import { CombinedAutocompleteProvider, Loader, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -28,6 +29,7 @@ const SLASH_DESC_REASON_KEY = "__pi_i18n_slash_desc_reason__";
 
 type HackState = {
 	installed: boolean;
+	selectorRestores?: Set<() => void>;
 	original?: {
 		showStatus?: any;
 		showWarning?: any;
@@ -652,7 +654,7 @@ type CompiledSemanticTemplate = {
 
 const SEMANTIC_BRIDGE_PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
 const SEMANTIC_PARAM_KEY = "KEY";
-const SEMANTIC_KEY_SEGMENT_SOURCE = "(?:[a-z0-9]+|alt|option|ctrl|shift|super|escape|esc|enter|tab|up|down|left|right|home|end|pageup|pagedown|delete|backspace|insert|f(?:[1-9]|1[0-2]))";
+const SEMANTIC_KEY_SEGMENT_SOURCE = "[A-Za-z0-9]+";
 const SEMANTIC_KEY_SEGMENT_RE = new RegExp(`^${SEMANTIC_KEY_SEGMENT_SOURCE}$`);
 const SEMANTIC_KEY_CAPTURE_SOURCE = `${SEMANTIC_KEY_SEGMENT_SOURCE}(?:[+/]${SEMANTIC_KEY_SEGMENT_SOURCE})*`;
 
@@ -712,9 +714,6 @@ function getSemanticBridgeTemplates(): CompiledSemanticTemplate[] {
 	}
 	compiled.sort((a, b) => b.patternLength - a.patternLength);
 	compiledSemanticBridge = compiled;
-	// Register the probe point even before the first hit, so `/lang probe` can
-	// distinguish "bridge loaded but nothing matched" from "bridge not loaded".
-	probeHook("semantic-bridge", compiled.length > 0 ? "matched" : "notFound", compiled.length > 0 ? `${compiled.length} templates` : "no valid templates");
 	return compiledSemanticBridge;
 }
 
@@ -733,9 +732,10 @@ function localizeSemanticKeyName(text: string, i18n: I18nApi): string {
 	let changed = false;
 	const translated = parts.map((part, index) => {
 		if (index % 2 === 1) return part;
-		const key = `pi.key.${part}`;
+		const segment = part.toLowerCase();
+		const key = `pi.key.${segment}`;
 		const value = i18n.t(key);
-		if (typeof value !== "string" || !value || value === key || value === `key.${part}` || value === part) return part;
+		if (typeof value !== "string" || !value || value === key || value === `key.${segment}` || value === segment || value === part) return part;
 		changed = true;
 		return value;
 	});
@@ -830,7 +830,20 @@ const ZH_TW_PARITY_SAMPLES: string[] = [
 	"Quiet startup",
 ];
 
+const PI_OWNED_LABELS = new Set([
+	"Error:", "Warning:", "User:", "Import session",
+	" navigate", " select",
+	"Cache Warming", "Mode:", "Status:", "Cache miss penalty:", "Refresh cost:",
+]);
+
 const EXACT_WHOLE_LINE_ONLY_KEYS = new Set([
+	"All",
+	"Undo",
+	"Trust",
+	" submit",
+	" cancel",
+	" enabled",
+	" · default",
 	"Yes",
 	"No",
 	"Ask",
@@ -884,7 +897,7 @@ const exactPlanCache = new WeakMap<object, ExactPlan>();
 function buildExactPlan(exact: Record<string, string>): ExactPlan {
 	const eligible = Object.entries(exact)
 		.filter(([from, to]) => typeof from === "string" && typeof to === "string" && from.length > 0 && from !== to)
-		.filter(([from]) => !EXACT_WHOLE_LINE_ONLY_KEYS.has(from))
+		.filter(([from]) => !EXACT_WHOLE_LINE_ONLY_KEYS.has(from) && !PI_OWNED_LABELS.has(from))
 		.sort((a, b) => b[0].length - a[0].length);
 	const byFirstWord = new Map<string, Array<[string, string]>>();
 	const shortKeys: Array<[string, string]> = [];
@@ -911,6 +924,23 @@ function getExactPlan(exact: Record<string, string>): ExactPlan {
 	return plan;
 }
 
+// These labels also occur in compound identifiers and log prefixes.
+const EXACT_WORD_BOUNDARY_KEYS = new Set(["Theme", "Cost", "Loading", "Name: All", "○ All", "● All"]);
+const LABEL_BOUNDARY = "[^\\p{L}\\p{N}_./\\\\-]";
+const SGR_PATTERN = "\\x1b\\[[0-9;]*m";
+const exactWordPatterns = new Map<string, RegExp>();
+
+function replaceExactWord(line: string, from: string, to: string): string {
+	if (!line.includes(from)) return line;
+	let pattern = exactWordPatterns.get(from);
+	if (!pattern) {
+		const end = `(?=$|${LABEL_BOUNDARY}|\\.(?![\\p{L}\\p{N}]))`;
+		pattern = new RegExp(`(^|${SGR_PATTERN}|${LABEL_BOUNDARY})${escapeRegexLiteral(from)}${end}`, "gu");
+		exactWordPatterns.set(from, pattern);
+	}
+	return line.replace(pattern, (_match, before) => before + to);
+}
+
 function applyExactMap(s: string, exact?: Record<string, string>): string {
 	if (!exact) return s;
 
@@ -934,14 +964,26 @@ function applyExactMap(s: string, exact?: Record<string, string>): string {
 	if (candidates.length > 1) candidates.sort((a, b) => b[0].length - a[0].length);
 
 	let out = s;
-	for (const [from, to] of candidates) out = out.replaceAll(from, to);
+	for (const [from, to] of candidates) {
+		out = EXACT_WORD_BOUNDARY_KEYS.has(from) ? replaceExactWord(out, from, to) : out.replaceAll(from, to);
+	}
+	// Scoped model counters and key hints produced by Pi can have a color
+	// reset between the key and its description.
+	out = out.replace(/(\b\d+\/\d+)(?:(?:\x1b\[[0-9;]*m)+)? enabled\b/g, (match) =>
+		exact[" enabled"] ? match.replace(" enabled", exact[" enabled"]) : match);
+	out = out.replace(/(^|[ \t·])([\w+/-]+(?:\x1b\[[0-9;]*m)+)( submit| cancel)(?=\x1b\[|[ \t·]|$)/g,
+		(match, before, key, hint) => exact[hint] ? before + key + exact[hint] : match);
+	// The semantic bridge intentionally leaves differently colored key spans to
+	// exact fallback. Keep the cancel fragment within this known save hint.
+	out = out.replace(/(保存\s*·\s*[\w+/-]+ to) cancel\b/g, (match, hint) =>
+		exact[" cancel"] ? hint + exact[" cancel"] : match);
 	return out;
 }
 
 function tCoreFromPack(i18n: I18nApi, msg: string): string {
 	const s = String(msg ?? "");
 	const semantic = translateSemanticBridge(i18n, s);
-	if (semantic !== null) return isZhCn(i18n.getLocale()) ? postprocessZhCnUiLine(semantic) : semantic;
+	if (semantic !== null) return semantic;
 	const pack = getCoreHackPack(i18n.getLocale());
 	if (!pack) return s;
 	const translated = applyExactMap(s, pack.exact);
@@ -1243,8 +1285,6 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 		"Thinking level: ${newLevel}": "思考等級：${newLevel}",
 		"Switched to ${result.model.name || result.model.id}${thinkingStr}": "已切換至 ${result.model.name || result.model.id}${thinkingStr}",
 		"Thinking blocks: ${this.hideThinkingBlock ? \"hidden\" : \"visible\"}": "思考區塊：${this.hideThinkingBlock ? \"已隱藏\" : \"可見\"}",
-		"Error: ${errorMessage}": "錯誤：${errorMessage}",
-		"Warning: ${warningMessage}": "警告：${warningMessage}",
 		"New version ${newVersion} is available. ": "有可用新版本 ${newVersion}。",
 		"${APP_NAME} update": "${APP_NAME} 更新",
 		"Steering: ${message}": "引導：${message}",
@@ -1260,7 +1300,6 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 		"Session exported to: ${filePath}": "工作階段已匯出至：${filePath}",
 		"Failed to export session: ${error instanceof Error ? error.message : \"Unknown error\"}": "匯出工作階段失敗：${error instanceof Error ? error.message : \"未知錯誤\"}",
 		"Session imported from: ${inputPath}": "工作階段已從此匯入：${inputPath}",
-		"Failed to import session: ${error.message}": "匯入工作階段失敗：${error.message}",
 		"Failed to create gist: ${errorMsg}": "建立 gist 失敗：${errorMsg}",
 		"Share URL: ${previewUrl}nGist: ${gistUrl}": "分享網址：${previewUrl}nGist：${gistUrl}",
 		"Failed to create gist: ${error instanceof Error ? error.message : \"Unknown error\"}": "建立 gist 失敗：${error instanceof Error ? error.message : \"未知錯誤\"}",
@@ -1278,8 +1317,6 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 	let out = s;
 
 	// High-confidence patterns
-	out = out.replace(/^Error: (.+)$/i, (_m, err) => `錯誤：${err}`);
-	out = out.replace(/^Warning: (.+)$/i, (_m, warn) => `警告：${warn}`);
 	out = out.replace(/^Running\.\.\. \((.+) to cancel\)$/i, (_m, key) => `執行中…（${key} 可取消）`);
 	out = out.replace(/^Compacting context\.\.\. \((.+) to cancel\)$/i, (_m, key) => `正在壓縮上下文...（${key} 可取消）`);
 	out = out.replace(/^Auto-compacting\.\.\. \((.+) to cancel\)$/i, (_m, key) => `自動壓縮中...（${key} 可取消）`);
@@ -1333,7 +1370,6 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 	out = out.replace(/^Session exported to: (.+)$/i, (_m, p) => `工作階段已匯出至：${p}`);
 	out = out.replace(/^Failed to export session: (.+)$/i, (_m, e) => `匯出工作階段失敗：${e}`);
 	out = out.replace(/^Session imported from: (.+)$/i, (_m, p) => `工作階段已從此匯入：${p}`);
-	out = out.replace(/^Failed to import session: (.+)$/i, (_m, e) => `匯入工作階段失敗：${e}`);
 	out = out.replace(/^Failed to create gist: (.+)$/i, (_m, e) => `建立 gist 失敗：${e}`);
 	out = out.replace(/^Share URL: (.+)\nGist: (.+)$/i, (_m, u, g) => `分享網址：${u}\nGist：${g}`);
 	out = out.replace(/^\s*Session name: (.+)$/i, (_m, n) => `工作階段名稱：${n}`);
@@ -1354,11 +1390,10 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 	// session report + compaction status (multiline-safe)
 	out = out.replace(/\bSession Info\b/g, "工作階段資訊");
 	out = out.replace(/\bMessages\b/g, "訊息");
-	out = out.replace(/\bCost\b/g, "成本");
+	out = replaceExactWord(out, "Cost", "成本");
 	out = out.replace(/\bName:\s/g, "名稱：");
 	out = out.replace(/\bFile:\s/g, "檔案：");
 	out = out.replace(/\bID:\s/g, "ID：");
-	out = out.replace(/\bUser:\s/g, "使用者：");
 	out = out.replace(/\bAssistant:\s/g, "助理：");
 	out = out.replace(/\bTool Calls:\s/g, "工具呼叫：");
 	out = out.replace(/\bTool Results:\s/g, "工具結果：");
@@ -1388,7 +1423,7 @@ function tCoreLegacyZhTw(i18n: I18nApi, msg: string): string {
 
 function tUiLine(i18n: I18nApi, line: string): string {
 	const input = String(line ?? "");
-	const translated = tSelector(i18n, tCore(i18n, input));
+	const translated = translateUiText(i18n, input);
 	if (translated === input) return translated;
 
 	// Keep translated UI lines within the original rendered width so localization
@@ -1403,10 +1438,12 @@ function tUiLine(i18n: I18nApi, line: string): string {
 	return translated;
 }
 
-export function translateUiLineForTest(i18n: I18nApi, line: string): string {
+function translateUiText(i18n: I18nApi, line: string): string {
 	const input = String(line ?? "");
 	return tSelector(i18n, tCore(i18n, input));
 }
+
+export { translateUiText as translateUiLineForTest };
 
 export function translateUiLineWithWidthForTest(i18n: I18nApi, line: string): string {
 	return tUiLine(i18n, line);
@@ -1517,8 +1554,8 @@ function postprocessZhCnUiLine(line: string): string {
 		if (m) {
 			let rest = m[1] ?? "";
 			rest = rest.replace(/\bLoading\b/g, "加载中");
-			rest = rest.replace(/名称：\s*All/g, "名称： 全部");
-			rest = rest.replace(/\|\s*○\s*All/g, "| ○ 全部");
+			rest = rest.replace(/名称：\s*All\b/g, "名称： 全部");
+			rest = rest.replace(/\|\s*○\s*All\b/g, "| ○ 全部");
 			return `恢复会话（当前文件夹） ${rest}`;
 		}
 	}
@@ -1540,10 +1577,9 @@ function postprocessZhCnUiLine(line: string): string {
 	s = s.replace(/Resume Session \(All\b/g, "恢复会话（全部）");
 	s = s.replaceAll("No sessions in current folder. Press Tab to view all.", "当前文件夹中没有会话。按 Tab 查看全部。");
 	s = s.replaceAll("No sessions found", "未找到会话");
-	s = s.replaceAll("Loading", "加载中");
-	s = s.replaceAll("名称： All", "名称： 全部");
-	s = s.replace(/名称：\s*All/g, "名称： 全部");
-	s = s.replaceAll("| ○ All", "| ○ 全部");
+	s = replaceExactWord(s, "Loading", "加载中");
+
+	s = s.replace(/\| ○ All\b/g, "| ○ 全部");
 
 	// Pi 0.80 /session cache breakdown. Keep the numeric context in each pattern
 	// so ordinary core UI such as changelog prose is never rewritten.
@@ -1581,13 +1617,6 @@ function postprocessZhCnUiLine(line: string): string {
 	s = s.replace(/^树状筛选模式\s+default$/i, "树状筛选模式 默认");
 	s = s.replace(/^思考等级\s+high$/i, "思考等级 高");
 	s = s.replace(/^主题\s+light\/dark$/i, "主题 明/暗");
-	s = s.replace(/^\s*Error:\s*/i, "错误：");
-	s = s.replace(/^错误：\s+/i, "错误：");
-	s = s.replace(/^警告：\s+/i, "警告：");
-	const plainAfter = stripAnsiForMatch(s).trim();
-	if (/^Error:\s*/i.test(plainAfter)) {
-		return plainAfter.replace(/^Error:\s*/i, "错误：").replace(/导出会话失败：\s+/g, "导出会话失败：");
-	}
 
 	return s;
 }
@@ -1600,14 +1629,13 @@ function tSelectorLegacyZhTw(i18n: I18nApi, line: string): string {
 	s = s.replaceAll("Resume Session (Current Folder)", "恢復工作階段（目前資料夾）");
 	s = s.replaceAll("Resume Session (All)", "恢復工作階段（全部）");
 	s = s.replaceAll("Current Folder", "目前資料夾");
-	s = s.replaceAll("All", "全部");
+	s = s.replace(/^(\s*)All(\s*)$/, "$1全部$2");
 	s = s.replaceAll("Sort: ", "排序：");
 	s = s.replaceAll("Session Info", "工作階段資訊");
 	s = s.replaceAll("Name: ", "名稱：");
 	s = s.replaceAll("File: ", "檔案：");
 	s = s.replaceAll("ID: ", "ID：");
 	s = s.replaceAll("Messages", "訊息");
-	s = s.replaceAll("User: ", "使用者：");
 	s = s.replaceAll("Assistant: ", "助理：");
 	s = s.replaceAll("Tool Calls: ", "工具呼叫：");
 	s = s.replaceAll("Tool Results: ", "工具結果：");
@@ -1615,18 +1643,18 @@ function tSelectorLegacyZhTw(i18n: I18nApi, line: string): string {
 	s = s.replaceAll("Output: ", "輸出：");
 	s = s.replaceAll("Cache Read: ", "快取讀取：");
 	s = s.replaceAll("Total: ", "總計：");
-	s = s.replaceAll("Cost", "成本");
+	s = replaceExactWord(s, "Cost", "成本");
 	s = s.replaceAll("Threaded", "樹狀");
 	s = s.replaceAll("Recent", "最近");
 	s = s.replaceAll("Fuzzy", "模糊");
-	s = s.replaceAll("Loading", "載入中");
+	s = replaceExactWord(s, "Loading", "載入中");
 	s = s.replaceAll("Delete session? ", "刪除工作階段？ ");
 	s = s.replaceAll("regex", "正規表示式");
 	s = s.replaceAll("exact", "精確");
 
 	// keyHint descriptions in selectors
 	s = s.replaceAll(" confirm", " 確認");
-	s = s.replaceAll(" cancel", " 取消");
+	s = s.replace(/((?:escape|esc|ctrl[+]c)(?:\/ctrl[+]c)?) cancel\b/gi, "$1 取消");
 	s = s.replaceAll(" scope", " 範圍");
 	s = s.replaceAll(" sort", " 排序");
 	s = s.replaceAll(" named", " 命名");
@@ -1669,7 +1697,7 @@ function tSelectorLegacyZhTw(i18n: I18nApi, line: string): string {
 	s = s.replaceAll("Double-escape action", "雙擊 Esc 動作");
 	s = s.replaceAll("Tree filter mode", "樹狀篩選模式");
 	s = s.replaceAll("Thinking level", "思考等級");
-	s = s.replaceAll("Theme", "主題");
+	s = replaceExactWord(s, "Theme", "主題");
 	s = s.replaceAll("Show images", "顯示圖片");
 	s = s.replaceAll("Render images inline in terminal", "在終端機內嵌顯示圖片");
 	s = s.replaceAll("Auto-resize images", "自動調整圖片大小");
@@ -1712,7 +1740,7 @@ function tSelectorLegacyZhTw(i18n: I18nApi, line: string): string {
 	s = s.replaceAll("Delete to start of line", "刪至行首");
 	s = s.replaceAll("Delete to end of line", "刪至行尾");
 	s = s.replaceAll("Paste the most-recently-deleted text", "貼上最近刪除的文字");
-	s = s.replaceAll("Undo", "復原");
+	s = s.replace(/^(\s*)Undo(\s*)$/, "$1復原$2");
 	s = s.replaceAll("Path completion / accept autocomplete", "路徑補全／接受自動完成");
 	s = s.replaceAll("Cancel autocomplete / abort streaming", "取消自動完成／中止串流");
 	s = s.replaceAll("Clear editor (first) / exit (second)", "第一次清空編輯器／第二次離開");
@@ -1754,7 +1782,7 @@ function tSelectorLegacyZhTw(i18n: I18nApi, line: string): string {
 	s = s.replaceAll("Alt+↑↓ reorder", "Alt+↑↓ 重排");
 	s = s.replaceAll("^S save", "^S 儲存");
 	s = s.replaceAll("all enabled", "全部啟用");
-	s = s.replaceAll(" enabled", " 已啟用");
+	s = s.replace(/(\b\d+\/\d+) enabled\b/g, "$1 已啟用");
 
 	// Regex failsafe for mixed/partially translated lines
 	s = s.replace(/Type to search\s*·\s*Enter\/Space to change\s*·\s*Esc to\s*(?:cancel|取消)/i, "輸入以搜尋 · Enter/Space 變更 · Esc 取消");
@@ -1785,35 +1813,64 @@ function tSelector(i18n: I18nApi, line: string): string {
 	return isZhCn(i18n.getLocale()) ? postprocessZhCnUiLine(translated) : translated;
 }
 
-function patchOnce<T extends object>(obj: T, key: string, patcher: () => void): void {
-	const mark = `__pi_i18n_patched_${key}__`;
-	if ((obj as any)[mark]) return;
-	(obj as any)[mark] = true;
-	patcher();
+function patchSelectorMethod(proto: any, name: string, make: (orig: any) => any): void {
+	if (!proto) return;
+	const previous = proto[name];
+	const own = Object.getOwnPropertyDescriptor(proto, name);
+	patchMethod(proto, name, make);
+	const patched = proto[name];
+	if (patched === previous) return;
+	const state = getState();
+	(state.selectorRestores ??= new Set()).add(() => {
+		if (proto[name] !== patched) return;
+		if (own) Object.defineProperty(proto, name, own);
+		else delete proto[name];
+	});
 }
 
 function patchSessionSelector(selector: any): void {
+	patchSelectorMethod(selector?.constructor?.prototype, "enterRenameMode", (orig) =>
+		function patchedEnterRenameMode(this: any, ...args: any[]) {
+			const result = orig.apply(this, args);
+			const api = getCurrentI18n();
+			const panel = this.children?.find((child: any) => child.children?.includes(this.renameInput));
+			if (api && panel) localizeTextTree(panel, api);
+			return result;
+		},
+	);
 	const header = selector?.header;
 	if (header?.constructor?.prototype?.render) {
-		patchOnce(header.constructor.prototype, "session_selector_header_render", () => {
-			const orig = header.constructor.prototype.render;
-			header.constructor.prototype.render = function patchedRender(width: number) {
-				const api = getCurrentI18n();
-				const lines = orig.call(this, width);
-				return api && Array.isArray(lines) ? lines.map((l: string) => tUiLine(api, l)) : lines;
-			};
+		patchSelectorMethod(header.constructor.prototype, "render", (orig) => function patchedRender(width: number) {
+			const api = getCurrentI18n();
+			const lines = orig.call(this, width);
+			if (!api || !Array.isArray(lines)) return lines;
+			const exact = getCoreHackPack(api.getLocale())?.exact;
+			const nameLabel = exact?.["Name: All"];
+			if (nameLabel && lines.length > 0) {
+				lines[0] = lines[0].replace(/Name: ((?:\x1b\[[0-9;]*m)+)All\b/, (_match, ansi) => {
+					const split = nameLabel.search(/[:：]/);
+					return split < 0 ? _match : nameLabel.slice(0, split + 1) + ansi + nameLabel.slice(split + 1);
+				});
+			}
+			return lines.map((l: string) => tUiLine(api, l));
 		});
 	}
 
 	const list = selector?.sessionList;
 	if (list?.constructor?.prototype?.render) {
-		patchOnce(list.constructor.prototype, "session_selector_list_render", () => {
-			const orig = list.constructor.prototype.render;
-			list.constructor.prototype.render = function patchedRender(width: number) {
-				const api = getCurrentI18n();
-				const lines = orig.call(this, width);
-				return api && Array.isArray(lines) ? lines.map((l: string) => tUiLine(api, l)) : lines;
-			};
+		patchSelectorMethod(list.constructor.prototype, "render", (orig) => function patchedRender(width: number) {
+			const api = getCurrentI18n();
+			const lines = orig.call(this, width);
+			if (!api || !Array.isArray(lines)) return lines;
+			if (Array.isArray(this.filteredSessions)) {
+				// Search input precedes the rows. Only the empty-state line is Pi copy.
+				if (this.filteredSessions.length === 0 && lines.length > 0) {
+					const last = lines.length - 1;
+					lines[last] = tUiLine(api, lines[last]);
+				}
+				return lines;
+			}
+			return lines.map((l: string) => tUiLine(api, l));
 		});
 	}
 }
@@ -1995,6 +2052,12 @@ const NEVER_LOCALIZE_TEXT_TREE_COMPONENTS = new Set([
 	// Extension-authored custom entries render arbitrary components (often model or
 	// user data) plus the renderer's own error message; neither is Pi UI copy.
 	"CustomEntryComponent",
+	// Their dedicated patches translate only Pi-owned chrome, outside payload rows.
+	"SessionSelectorComponent",
+	"ExtensionSelectorComponent",
+	"ExtensionInputComponent",
+	"ExtensionEditorComponent",
+	"TreeList",
 ]);
 
 function localizeTextTree(node: any, api: I18nApi): void {
@@ -2018,21 +2081,6 @@ function localizeTextTree(node: any, api: I18nApi): void {
 	}
 }
 
-function applySubstrMapSorted(input: string, map: Record<string, string>): string {
-	let out = String(input ?? "");
-	const entries = Object.entries(map ?? {}).filter(([k, v]) => !!k && typeof v === "string" && v.length > 0);
-	// Replace longest keys first to avoid partial replacements eating longer phrases.
-	entries.sort((a, b) => (b[0]?.length ?? 0) - (a[0]?.length ?? 0));
-	for (const [k, v] of entries) {
-		try {
-			out = out.replaceAll(k, v);
-		} catch {
-			// ignore
-		}
-	}
-	return out;
-}
-
 /**
  * Translate the raw text of a component's child nodes before rendering.
  *
@@ -2045,7 +2093,7 @@ function localizeSourceTextNodes(node: any, api: I18nApi): void {
 	try {
 		const children: any[] = node?.children ?? [];
 		for (const child of children) {
-			if (!child) continue;
+			if (!child || NEVER_LOCALIZE_TEXT_TREE_COMPONENTS.has(child.constructor?.name)) continue;
 			if (typeof child.text === "string" && typeof child.setText === "function") {
 				const cur = child.text;
 				const next = tCore(api, cur);
@@ -2056,6 +2104,87 @@ function localizeSourceTextNodes(node: any, api: I18nApi): void {
 	} catch {
 		// ignore
 	}
+}
+
+// ThemedText starts empty and rebuilds on theme invalidation. Plain Text
+// from older hosts still takes the same transformation immediately.
+function localizeBuiltText(node: any, probeId: string, translate: (api: I18nApi, raw: string) => string): void {
+	if (!getState().installed || typeof node?.setText !== "function") return;
+	const localize = (raw: string) => {
+		const api = getState().installed ? getCurrentI18n() : null;
+		if (!api) return raw;
+		try {
+			const next = translate(api, raw);
+			probeHit(probeId, next !== raw);
+			return next;
+		} catch (error) {
+			probeHook(probeId, "unsafe", String(error));
+			return raw;
+		}
+	};
+	if (node.constructor?.name === "ThemedText" && typeof node.build === "function") {
+		patchMethod(node, "build", (build) => function localizedBuild(this: any) {
+			return localize(build.call(this));
+		});
+		node.invalidate();
+	} else if (typeof node.text === "string") {
+		const translated = localize(node.text);
+		if (translated !== node.text) node.setText(translated);
+	}
+}
+
+function patchDiagnosticText(orig: any, kind: "Error" | "Warning", probeId: string, extensionNotifications: WeakSet<object>) {
+	return function patchedDiagnosticText(this: any, message: string) {
+		const api = getCurrentI18n();
+		const next = api && !extensionNotifications.has(this) ? tCore(api, message) : message;
+		try {
+			const before = this.chatContainer?.children?.length ?? 0;
+			const result = orig.call(this, next);
+			const children = this.chatContainer?.children;
+			const node = children?.length > before ? children.at(-1) : undefined;
+			const label = `${kind}:`;
+			const prefix = new RegExp(`^((?:\\x1b\\[[0-9;]*m)*)${label} ?`);
+			localizeBuiltText(node, probeId, (current, raw) => {
+				const translated = getCoreHackPack(current.getLocale())?.exact[label] ?? label;
+				// Only the upstream prefix is ours. Keep paths, nested ANSI
+				// spans and any "Error:" in the message body intact.
+				if (translated === label) return raw;
+				const separator = translated.endsWith("：") ? "" : " ";
+				return raw.replace(prefix, (_match, ansi) => ansi + translated + separator);
+			});
+			return result;
+		} catch (error) {
+			// Upstream rendering can fail before adding its text (e.g. Spacer).
+			probeHook(probeId, "unsafe", String(error));
+			try { console.error(next); } catch {}
+		}
+	};
+}
+
+const SESSION_NAME_PREFIX = new RegExp(`^((?:${SGR_PATTERN})*)(Session name(?: set)?:) `);
+const SESSION_INFO_LABEL = new RegExp(`^((?: |(?:${SGR_PATTERN}))*)([A-Za-z][A-Za-z -]*:|[A-Za-z][A-Za-z -]*)(?=(?:${SGR_PATTERN})| |$)`);
+
+function localizeSessionName(api: I18nApi, raw: string): string {
+	const exact = getCoreHackPack(api.getLocale())?.exact;
+	return raw.replace(SESSION_NAME_PREFIX, (match, ansi, label) => {
+		const translated = exact?.[label];
+		return translated ? ansi + translated + (translated.endsWith("：") ? "" : " ") : match;
+	});
+}
+
+function localizeSessionInfo(api: I18nApi, raw: string): string {
+	const exact = getCoreHackPack(api.getLocale())?.exact;
+	if (!exact) return raw;
+	return raw.split("\n").map((line) => {
+		const match = SESSION_INFO_LABEL.exec(line);
+		if (!match) return line;
+		const [prefix, before, label] = match;
+		const translated = exact[label!];
+		if (typeof translated !== "string") return line;
+		const value = line.slice(prefix.length);
+		const count = label === "Tools:" ? translateSemanticBridge(api, value) : null;
+		return before + translated + (count ?? value);
+	}).join("\n");
 }
 
 function localizeHotkeysMarkdown(chatContainer: any, api: I18nApi): void {
@@ -2075,7 +2204,20 @@ function localizeHotkeysMarkdown(chatContainer: any, api: I18nApi): void {
 			// Heuristic anchor: core /hotkeys Markdown contains this phrase.
 			if (!cur.includes("Move cursor / browse history")) continue;
 
-			const next = applySubstrMapSorted(cur, pack.exact);
+			const tableHeader = "| Key | Action |";
+			let extensionHeading = -1;
+			const next = cur.split("\n").map((line, index) => {
+				// An extension's description can itself contain Markdown on later lines.
+				if (extensionHeading >= 0 && !(index === extensionHeading + 1 && line === tableHeader)) return line;
+				if (line === "**Extensions**") extensionHeading = index;
+				if (/^\*\*.+\*\*$/.test(line) || line === tableHeader) return pack.exact[line] ?? line;
+				return line.replace(/^(\| .* \| )([^|]+)( \|)$/, (_match, keys, action, end) => {
+					const newLineSuffix = " (Ctrl+Enter on Windows Terminal)";
+					const translated = action === `New line${newLineSuffix}` && pack.exact["New line"]
+						? pack.exact["New line"] + newLineSuffix : pack.exact[action];
+					return keys + (translated ?? action) + end;
+				});
+			}).join("\n");
 			if (next !== cur && typeof n?.setText === "function") {
 				n.setText(next);
 			} else if (next !== cur) {
@@ -2096,21 +2238,15 @@ function localizeHotkeysMarkdown(chatContainer: any, api: I18nApi): void {
 function patchModelSelector(selector: any): void {
 	// Patch helper methods that generate strings.
 	if (selector?.constructor?.prototype?.getScopeText) {
-		patchOnce(selector.constructor.prototype, "model_selector_scope_text", () => {
-			const orig = selector.constructor.prototype.getScopeText;
-			selector.constructor.prototype.getScopeText = function patchedGetScopeText() {
-				const api = getCurrentI18n();
-				return api ? tUiLine(api, orig.call(this)) : orig.call(this);
-			};
+		patchSelectorMethod(selector.constructor.prototype, "getScopeText", (orig) => function patchedGetScopeText() {
+			const api = getCurrentI18n();
+			return api ? tUiLine(api, orig.call(this)) : orig.call(this);
 		});
 	}
 	if (selector?.constructor?.prototype?.getScopeHintText) {
-		patchOnce(selector.constructor.prototype, "model_selector_scope_hint", () => {
-			const orig = selector.constructor.prototype.getScopeHintText;
-			selector.constructor.prototype.getScopeHintText = function patchedGetScopeHintText() {
-				const api = getCurrentI18n();
-				return api ? tUiLine(api, orig.call(this)) : orig.call(this);
-			};
+		patchSelectorMethod(selector.constructor.prototype, "getScopeHintText", (orig) => function patchedGetScopeHintText() {
+			const api = getCurrentI18n();
+			return api ? tUiLine(api, orig.call(this)) : orig.call(this);
 		});
 	}
 
@@ -2130,14 +2266,11 @@ function patchModelSelector(selector: any): void {
 		// the list container on every update so "Model catalogs refreshed."
 		// and failure notices follow the active locale.
 		if (selector?.constructor?.prototype?.updateList) {
-			patchOnce(selector.constructor.prototype, "model_selector_update_list", () => {
-				const orig = selector.constructor.prototype.updateList;
-				selector.constructor.prototype.updateList = function patchedUpdateList() {
-					const out = orig.call(this);
-					const curApi = getCurrentI18n();
-					if (curApi) localizeTextTree(this.listContainer, curApi);
-					return out;
-				};
+			patchSelectorMethod(selector.constructor.prototype, "updateList", (orig) => function patchedUpdateList() {
+				const out = orig.call(this);
+				const curApi = getCurrentI18n();
+				if (curApi) localizeTextTree(this.listContainer, curApi);
+				return out;
 			});
 		}
 		localizeTextTree(selector, api);
@@ -2158,14 +2291,15 @@ function patchSettingsSelector(selector: any): void {
 		const list = selector?.settingsList;
 		if (Array.isArray(list?.items)) {
 			for (const item of list.items) {
-				if (typeof item?.label === "string") item.label = tUiLine(api, item.label);
-				if (typeof item?.description === "string") item.description = tUiLine(api, item.description);
+				if (typeof item?.label === "string") item.label = translateUiText(api, item.label);
+				if (typeof item?.description === "string") item.description = translateUiText(api, item.description);
 
 				if (typeof item?.submenu === "function" && !(item as any).__pi_i18n_submenu_patched__) {
 					(item as any).__pi_i18n_submenu_patched__ = true;
 					const origSubmenu = item.submenu;
 					item.submenu = function patchedSubmenu(currentValue: any, done: any) {
 						const sub = origSubmenu.call(this, currentValue, done);
+						if (sub?.settingsList) patchSettingsSelector(sub);
 						patchRenderableComponent(sub);
 						localizeTextTree(sub, api);
 						return sub;
@@ -2181,45 +2315,39 @@ function patchSettingsSelector(selector: any): void {
 		// and submenus pre-select via value equality, so translating in place would
 		// break cycling and re-open with the wrong selection.
 		if (list?.constructor?.prototype?.renderMainList) {
-			patchOnce(list.constructor.prototype, "settings_list_render_main", () => {
-				const orig = list.constructor.prototype.renderMainList;
-				list.constructor.prototype.renderMainList = function patchedRenderMainList(width: number) {
-					const curApi = getCurrentI18n();
-					if (!curApi) return orig.call(this, width);
-					const translated = new Map<any, string>();
-					try {
-						for (const item of this.items ?? []) {
-							if (typeof item?.currentValue !== "string") continue;
-							// No width guard here: values are not pre-sized lines — the
-							// upstream render truncates them to the free width itself.
-							// tUiLine's keep-original-width rule would clip translations
-							// wider than the source token (all → 全…).
-							const s = String(item.currentValue);
-							const next = tSelector(curApi, tCore(curApi, s));
-							if (next !== s) {
-								translated.set(item, item.currentValue);
-								item.currentValue = next;
-							}
+			patchSelectorMethod(list.constructor.prototype, "renderMainList", (orig) => function patchedRenderMainList(width: number) {
+				const curApi = getCurrentI18n();
+				if (!curApi) return orig.call(this, width);
+				const translated = new Map<any, string>();
+				try {
+					for (const item of this.items ?? []) {
+						if (typeof item?.currentValue !== "string") continue;
+						// No width guard here: values are not pre-sized lines — the
+						// upstream render truncates them to the free width itself.
+						// tUiLine's keep-original-width rule would clip translations
+						// wider than the source token (all → 全…).
+						const s = String(item.currentValue);
+						const next = tSelector(curApi, tCore(curApi, s));
+						if (next !== s) {
+							translated.set(item, item.currentValue);
+							item.currentValue = next;
 						}
-						return orig.call(this, width);
-					} finally {
-						for (const [item, original] of translated) item.currentValue = original;
 					}
-				};
+					return orig.call(this, width);
+				} finally {
+					for (const [item, original] of translated) item.currentValue = original;
+				}
 			});
 		}
 
 		// Fallback: patch hint-row producer in SettingsList.
 		if (list?.constructor?.prototype?.addHintLine) {
-			patchOnce(list.constructor.prototype, "settings_list_hint_line", () => {
-				const orig = list.constructor.prototype.addHintLine;
-				list.constructor.prototype.addHintLine = function patchedAddHintLine(lines: string[], width: number) {
-					orig.call(this, lines, width);
-					const curApi = getCurrentI18n();
-					if (!curApi || !Array.isArray(lines) || lines.length === 0) return;
-					const idx = lines.length - 1;
-					if (typeof lines[idx] === "string") lines[idx] = tUiLine(curApi, lines[idx]);
-				};
+			patchSelectorMethod(list.constructor.prototype, "addHintLine", (orig) => function patchedAddHintLine(lines: string[], width: number) {
+				orig.call(this, lines, width);
+				const curApi = getCurrentI18n();
+				if (!curApi || !Array.isArray(lines) || lines.length === 0) return;
+				const idx = lines.length - 1;
+				if (typeof lines[idx] === "string") lines[idx] = tUiLine(curApi, lines[idx]);
 			});
 		}
 
@@ -2235,25 +2363,19 @@ function patchScopedModelsSelector(selector: any): void {
 		if (!api) return;
 
 		if (selector?.constructor?.prototype?.getFooterText) {
-			patchOnce(selector.constructor.prototype, "scoped_models_footer_text", () => {
-				const orig = selector.constructor.prototype.getFooterText;
-				selector.constructor.prototype.getFooterText = function patchedGetFooterText() {
-					const curApi = getCurrentI18n();
-					const out = orig.call(this);
-					return curApi ? tUiLine(curApi, out) : out;
-				};
+			patchSelectorMethod(selector.constructor.prototype, "getFooterText", (orig) => function patchedGetFooterText() {
+				const curApi = getCurrentI18n();
+				const out = orig.call(this);
+				return curApi ? tUiLine(curApi, out) : out;
 			});
 		}
 
 		if (selector?.constructor?.prototype?.updateList) {
-			patchOnce(selector.constructor.prototype, "scoped_models_update_list", () => {
-				const orig = selector.constructor.prototype.updateList;
-				selector.constructor.prototype.updateList = function patchedUpdateList() {
-					const out = orig.call(this);
-					const curApi = getCurrentI18n();
-					if (curApi) localizeTextTree(this, curApi);
-					return out;
-				};
+			patchSelectorMethod(selector.constructor.prototype, "updateList", (orig) => function patchedUpdateList() {
+				const out = orig.call(this);
+				const curApi = getCurrentI18n();
+				if (curApi) localizeTextTree(this, curApi);
+				return out;
 			});
 		}
 
@@ -2273,19 +2395,35 @@ function patchRenderableComponent(component: any): void {
 	const ctorName = component?.constructor?.name ?? "component";
 	if (!proto?.render) return;
 	if (NEVER_LOCALIZE_TEXT_TREE_COMPONENTS.has(ctorName)) return;
-	patchOnce(proto, `generic_render_${ctorName}`, () => {
-		const orig = proto.render;
-		proto.render = function patchedRender(width: number) {
-			const api = getCurrentI18n();
-			if (api) {
-				// Translate the un-wrapped source text first: a long phrase split
-				// across wrapped lines would never match a dictionary entry.
-				localizeSourceTextNodes(this, api);
-			}
-			const lines = orig.call(this, width);
-			if (!api || !Array.isArray(lines)) return lines;
-			return lines.map((l: any) => (typeof l === "string" ? tUiLine(api, l) : l));
-		};
+	if (ctorName === "TreeSelectorComponent" && component.treeList && component.labelInputContainer) {
+		const api = getCurrentI18n();
+		if (!api) return;
+		for (const child of component.children) {
+			if (child.constructor?.name === "TreeHelp") patchRenderableComponent(child);
+			if (child.constructor?.name === "Text") localizeTextTree(child, api);
+		}
+		return;
+	}
+	patchSelectorMethod(proto, "render", (orig) => function patchedRender(width: number) {
+		const api = getCurrentI18n();
+		if (api) {
+			// Translate the un-wrapped source text first: a long phrase split
+			// across wrapped lines would never match a dictionary entry.
+			localizeSourceTextNodes(this, api);
+		}
+		const suffix = ctorName === "ThinkingSelectorComponent" && api
+			? getCoreHackPack(api.getLocale())?.exact[" · default"] : undefined;
+		const defaults = suffix ? (this.allItems ?? []).filter((item: any) => item.description?.endsWith(" · default")) : [];
+		const original = defaults.map((item: any) => item.description);
+		let lines;
+		try {
+			for (const item of defaults) item.description = item.description.replace(/ · default$/, suffix);
+			lines = orig.call(this, width);
+		} finally {
+			defaults.forEach((item: any, index: number) => { item.description = original[index]; });
+		}
+		if (!api || !Array.isArray(lines)) return lines;
+		return lines.map((l: any) => (typeof l === "string" ? tUiLine(api, l) : l));
 	});
 }
 
@@ -2332,7 +2470,9 @@ export function patchSettingsListForTest(list: any, i18n: I18nApi): void {
 // extension's showExtensionCustom factory. Patches the instance's render so
 // each rendered line passes through tUiLine; render failures degrade to the
 // original lines and never reject the host's custom-UI Promise.
-function patchCustomComponentRender(component: any, api: I18nApi): void {
+const LEGACY_LLAMA_STATIC_LABELS = new Set(["llama.cpp models", "Loading model", "Download model…"]);
+
+function patchCustomComponentRender(component: any, api: I18nApi, staticLabelsOnly: boolean): void {
 	if (!component) return;
 	const ctorName = component?.constructor?.name;
 	// Never localize transcript/message payload components, same guard as
@@ -2352,7 +2492,7 @@ function patchCustomComponentRender(component: any, api: I18nApi): void {
 		const cur = getCurrentI18n() ?? api;
 		if (!cur || !Array.isArray(lines)) return lines;
 		try {
-			return lines.map((l: any) => (typeof l === "string" ? tUiLine(cur, l) : l));
+			return lines.map((l: any) => (typeof l === "string" && (!staticLabelsOnly || LEGACY_LLAMA_STATIC_LABELS.has(l)) ? tUiLine(cur, l) : l));
 		} catch (e) {
 			probeHook("interactive.showExtensionCustom", "unsafe", String(e));
 			return lines;
@@ -2362,11 +2502,7 @@ function patchCustomComponentRender(component: any, api: I18nApi): void {
 	(patched as any).__pi_i18n_original__ = renderFn;
 	component.render = patched;
 	// Localize any already-attached Text children (titles, hints).
-	try {
-		localizeTextTree(component, api);
-	} catch {
-		// ignore
-	}
+	if (!staticLabelsOnly) localizeTextTree(component, api);
 }
 
 export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; reason?: string }> {
@@ -2404,6 +2540,7 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 	}
 
 	const reasons: string[] = [];
+	let hasStackedExtensionDialogs = false;
 
 	// -------------------------------------------------------------------------
 	// Patch InteractiveMode (status/warn/error + selector UIs)
@@ -2415,41 +2552,22 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 		const InteractiveMode = mod?.InteractiveMode;
 		if (InteractiveMode?.prototype) {
 			patchedAny = true;
+			hasStackedExtensionDialogs = typeof InteractiveMode.prototype.pushExtensionDialog === "function";
+			const extensionNotifications = new WeakSet<object>();
+			const importingSessions = new WeakSet<object>();
+			const treeSelection = new AsyncLocalStorage<{ mode: object; openSummaryEditor: boolean }>();
 
 			patchMethod(InteractiveMode.prototype, "showStatus", (orig) =>
 				function patchedShowStatus(this: any, message: string) {
 					const api = getCurrentI18n();
-					const next = api ? tCore(api, message) : message;
+					const next = api && !extensionNotifications.has(this) ? tCore(api, message) : message;
 					probeHit("interactive.showStatus", next !== message);
 					return orig.call(this, next);
 				},
 				"interactive.showStatus",
 			);
-			patchMethod(InteractiveMode.prototype, "showWarning", (orig) =>
-				function patchedShowWarning(this: any, message: string) {
-					const api = getCurrentI18n();
-					const next = api ? tCore(api, message) : message;
-					const localizedPrefix = !api ? null : isZhCn(api.getLocale()) || isZhTw(api.getLocale()) ? "警告：" : null;
-					probeHit("interactive.showWarning", next !== message || localizedPrefix !== null);
-					try {
-						const before = Array.isArray(this?.chatContainer?.children) ? this.chatContainer.children.length : 0;
-						const ret = orig.call(this, next);
-						if (!localizedPrefix || !Array.isArray(this?.chatContainer?.children)) return ret;
-						for (let i = this.chatContainer.children.length - 1; i >= before; i--) {
-							const child = this.chatContainer.children[i];
-							if (typeof child?.setText !== "function" || typeof child?.text !== "string") continue;
-							child.setText(String(child.text).replace(/Warning:\s*/g, localizedPrefix).replace(/警告\s+：/g, "警告："));
-							break;
-						}
-						return ret;
-					} catch (e) {
-						// 同 showError：patch 层不放大原生 showWarning 的瞬态异常成 uncaughtException。
-						// 记 probe 的 unsafe 状态，便于 /lang probe 诊断（与 showStatus 失败处理一致）。
-						probeHook("interactive.showWarning", "unsafe", String(e));
-						try { console.error(next); } catch {}
-						return;
-					}
-				},
+			patchMethod(InteractiveMode.prototype, "showWarning",
+				(orig) => patchDiagnosticText(orig, "Warning", "interactive.showWarning", extensionNotifications),
 				"interactive.showWarning",
 			);
 			patchMethod(InteractiveMode.prototype, "addCacheMissNotice", (orig) =>
@@ -2481,6 +2599,19 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 							if (typeof child?.setText !== "function") continue;
 							const current = typeof child.getText === "function" ? child.getText() : child.text;
 							if (typeof current !== "string") continue;
+							if (typeof child.build === "function" && child.constructor?.name === "ThemedText") {
+								const build = child.build;
+								child.build = () => {
+									const raw = build.call(child);
+									if (!getState().installed) return raw;
+									const parsed = parseCacheMissNotice(raw);
+									if (!parsed) return raw;
+									const translated = formatCacheMissNotice(getCurrentI18n()?.getLocale() ?? "en", parsed);
+									probeHit("interactive.addCacheMissNotice", translated !== stripAnsi(raw));
+									return raw.replace(stripAnsi(raw), translated);
+								};
+								break;
+							}
 							const parsed = parseCacheMissNotice(current);
 							if (!parsed) continue;
 							const translated = formatCacheMissNotice(api.getLocale(), parsed);
@@ -2499,37 +2630,47 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 				},
 				"interactive.addCacheMissNotice",
 			);
-			patchMethod(InteractiveMode.prototype, "showError", (orig) =>
-				function patchedShowError(this: any, message: string) {
-					const api = getCurrentI18n();
-					const next = api ? tCore(api, message) : message;
-					const localizedPrefix = !api ? null : isZhCn(api.getLocale()) ? "错误：" : isZhTw(api.getLocale()) ? "錯誤：" : null;
-					probeHit("interactive.showError", next !== message || localizedPrefix !== null);
-					try {
-						const before = Array.isArray(this?.chatContainer?.children) ? this.chatContainer.children.length : 0;
-						const ret = orig.call(this, next);
-						if (!localizedPrefix || !Array.isArray(this?.chatContainer?.children)) return ret;
-						for (let i = this.chatContainer.children.length - 1; i >= before; i--) {
-							const child = this.chatContainer.children[i];
-							if (typeof child?.setText !== "function" || typeof child?.text !== "string") continue;
-							child.setText(String(child.text).replace(/Error:\s*/g, localizedPrefix).replace(/錯誤\s+：/g, "錯誤：").replace(/错误\s+：/g, "错误："));
-							break;
+			// Pi builds these notice rows lazily to keep their theme colors current.
+			for (const method of ["addCompactionCostNotice", "maybeShowThinkingDropNotice", "renderProjectTrustWarningIfNeeded"] as const) {
+				patchMethod(InteractiveMode.prototype, method, (orig) =>
+					function patchedThemedNotice(this: any, ...args: any[]) {
+						const children = this.chatContainer?.children;
+						const before = children?.length ?? 0;
+						const result = orig.apply(this, args);
+						const notice = children?.[children.length - 1];
+						if (children?.length > before && notice?.constructor?.name === "ThemedText" && typeof notice.build === "function") {
+							const build = notice.build;
+							notice.build = function localizedNotice() {
+								const raw = build.call(this);
+								const api = getState().installed ? getCurrentI18n() : null;
+								return api ? translateUiText(api, raw) : raw;
+							};
 						}
-						return ret;
-					} catch (e) {
-						// 防御：原生 showError 依赖 pi 内部状态（Spacer/theme/chatContainer），
-						// pi 升级或瞬态异常时 orig.call 可能抛错。patch 层不应放大成 uncaughtException
-						// 导致 pi 崩溃退出（见 Spacer is not defined 崩溃）。降级到 stderr 兜底，保住进程。
-						// 记 probe 的 unsafe 状态，便于 /lang probe 诊断（与 showStatus 失败处理一致）。
-						probeHook("interactive.showError", "unsafe", String(e));
-						try { console.error(next); } catch {}
-						return;
+						return result;
+					},
+				);
+			}
+			patchMethod(InteractiveMode.prototype, "renderInitialMessages", (orig) =>
+				function patchedRenderInitialMessages(this: any, ...args: any[]) {
+					const header = this.builtInHeader;
+					if (header?.constructor?.name === "BuiltInHeader" && typeof header.build === "function") {
+						patchMethod(header, "build", (build) => function localizedHeader(this: any) {
+							const raw: string = build.call(this);
+							const api = getState().installed ? getCurrentI18n() : null;
+							return api ? raw.split("\n").map((line) => translateUiText(api, line)).join("\n") : raw;
+						});
+						header.invalidate();
 					}
+					return orig.apply(this, args);
 				},
+			);
+			patchMethod(InteractiveMode.prototype, "showError",
+				(orig) => patchDiagnosticText(orig, "Error", "interactive.showError", extensionNotifications),
 				"interactive.showError",
 			);
 			patchMethod(InteractiveMode.prototype, "setExtensionStatus", (orig) =>
 				function patchedSetExtensionStatus(this: any, key: string, text?: string) {
+					if (hasStackedExtensionDialogs) return orig.call(this, key, text);
 					const api = getCurrentI18n();
 					const next = api && typeof text === "string" ? tCore(api, text) : text;
 					return orig.call(this, key, next);
@@ -2537,15 +2678,28 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 			);
 			patchMethod(InteractiveMode.prototype, "showExtensionNotify", (orig) =>
 				function patchedShowExtensionNotify(this: any, message: string, type?: string) {
-					const api = getCurrentI18n();
-					return api ? orig.call(this, tCore(api, message), type) : orig.call(this, message, type);
+					// Pi dispatches notifications synchronously through showStatus/showWarning/showError.
+					extensionNotifications.add(this);
+					try {
+						return orig.call(this, message, type);
+					} finally {
+						extensionNotifications.delete(this);
+					}
 				},
 			);
+			const coreConfirm = Symbol("pi-di18n native confirmation");
 			patchMethod(InteractiveMode.prototype, "showExtensionSelector", (orig) =>
 				async function patchedShowExtensionSelector(this: any, title: string, options: any[], opts: any) {
+					const selection = treeSelection.getStore();
+					if (selection?.mode === this && title === "Summarize branch?") {
+						const choice = await orig.call(this, title, options, opts);
+						selection.openSummaryEditor = choice === "Summarize with custom prompt";
+						return choice;
+					}
+					if (hasStackedExtensionDialogs && !opts?.[coreConfirm]) return orig.call(this, title, options, opts);
 					const api = getCurrentI18n();
 					if (!api) return orig.call(this, title, options, opts);
-					const tTitle = tUiLine(api, title);
+					const tTitle = hasStackedExtensionDialogs ? title : tUiLine(api, title);
 					if (!Array.isArray(options) || options.some((o: any) => typeof o !== "string")) {
 						return orig.call(this, tTitle, options, opts);
 					}
@@ -2554,7 +2708,9 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 					// localized text in the selector. This avoids brittle reverse-mapping by
 					// translated string equality and keeps command logic language-agnostic.
 					const wrappedOptions = options.map((original: string) => {
-						const translated = tUiLine(api, original);
+						const translated = opts?.[coreConfirm]
+							? getCoreHackPack(api.getLocale())?.exact[original] ?? original
+							: tUiLine(api, original);
 						return {
 							original,
 							translated,
@@ -2578,18 +2734,54 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 					return chosen;
 				},
 			);
+			patchMethod(InteractiveMode.prototype, "handleImportCommand", (orig) =>
+				function patchedHandleImportCommand(this: any, text: string) {
+					// Pi calls showExtensionConfirm synchronously, before its first await.
+					// Clear the marker while the dialog is still pending.
+					importingSessions.add(this);
+					try {
+						return orig.call(this, text);
+					} finally {
+						importingSessions.delete(this);
+					}
+				},
+			);
 			patchMethod(InteractiveMode.prototype, "showExtensionConfirm", (orig) =>
 				function patchedShowExtensionConfirm(this: any, title: string, message: string, opts: any) {
 					const api = getCurrentI18n();
 					if (!api) return orig.call(this, title, message, opts);
-					return orig.call(this, tUiLine(api, title), tUiLine(api, message), opts);
+					// Both callers get Pi's Yes/No labels. Only /import owns the prompt text.
+					const nativeOpts = { ...opts, [coreConfirm]: true };
+					if (importingSessions.has(this)) {
+						title = getCoreHackPack(api.getLocale())?.exact[title] ?? title;
+						message = translateSemanticBridge(api, message) ?? message;
+					}
+					return orig.call(this, title, message, nativeOpts);
 				},
 			);
-			patchMethod(InteractiveMode.prototype, "showExtensionInput", (orig) =>
-				function patchedShowExtensionInput(this: any, title: string, placeholder: string, opts: any) {
+			patchMethod(InteractiveMode.prototype, "showExtensionEditor", (orig) =>
+				function patchedShowExtensionEditor(this: any, title: string, prefill: string | undefined) {
+					const selection = treeSelection.getStore();
+					if (selection?.mode === this && selection.openSummaryEditor && title === "Custom summarization instructions") {
+						// Later session_tree extension callbacks can open their own prompts.
+						selection.openSummaryEditor = false;
+						const api = getCurrentI18n();
+						if (api) title = tCore(api, title);
+					}
+					return orig.call(this, title, prefill);
+				},
+			);
+			patchMethod(InteractiveMode.prototype, "handleBugCommand", (orig) =>
+				function patchedHandleBugCommand(this: any, hint?: string) {
+					// /bug opens its initial editor before awaiting input.
+					const result = orig.call(this, hint);
 					const api = getCurrentI18n();
-					if (!api) return orig.call(this, title, placeholder, opts);
-					return orig.call(this, tUiLine(api, title), tUiLine(api, placeholder), opts);
+					const dialog = this.editorContainer?.children?.at(-1);
+					if (api && dialog?.constructor?.name === "ExtensionEditorComponent") {
+						// Pi supplies the title and description before the editable buffer.
+						localizeSourceTextNodes({ children: dialog.children.slice(2, 5) }, api);
+					}
+					return result;
 				},
 			);
 			// Pi 0.81 /llama and other extension custom UIs render through
@@ -2604,7 +2796,11 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 					const wrappedFactory = (...args: any[]) => {
 						const component = factory(...args);
 						try {
-							patchCustomComponentRender(component, api);
+							// Keep the legacy /llama renderer, with arbitrary extension
+							// components in the stacked-dialog host owning their own text.
+							if (!hasStackedExtensionDialogs || component?.constructor?.name === "LlamaView") {
+								patchCustomComponentRender(component, api, hasStackedExtensionDialogs);
+							}
 						} catch {
 							// ignore: best-effort localization
 						}
@@ -2637,46 +2833,45 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 					return result;
 				},
 			);
-			patchMethod(InteractiveMode.prototype, "handleNameCommand", (orig) =>
-				function patchedHandleNameCommand(this: any, cmd: string) {
-					const result = orig.call(this, cmd);
-					try {
-						const api = getCurrentI18n();
-						if (api) localizeTextTree(this.chatContainer, api);
-					} catch {
-						// ignore
-					}
-					return result;
-				},
-			);
-			patchMethod(InteractiveMode.prototype, "handleSessionCommand", (orig) =>
-				function patchedHandleSessionCommand(this: any, ...args: any[]) {
-					const result = orig.apply(this, args as any);
-					try {
-						const api = getCurrentI18n();
-						if (api) localizeTextTree(this.chatContainer, api);
-					} catch {
-						// ignore
-					}
-					return result;
-				},
-			);
+			for (const [method, translate] of [
+				["handleNameCommand", localizeSessionName],
+				["handleSessionCommand", localizeSessionInfo],
+			] as const) {
+				const probeId = `interactive.${method}`;
+				patchMethod(InteractiveMode.prototype, method, (orig) =>
+					function patchedSessionText(this: any, ...args: any[]) {
+						const start = this.chatContainer?.children?.length ?? 0;
+						const result = orig.apply(this, args);
+						for (const child of this.chatContainer?.children?.slice(start) ?? []) {
+							localizeBuiltText(child, probeId, translate);
+						}
+						return result;
+					},
+					probeId,
+				);
+			}
 			patchMethod(InteractiveMode.prototype, "handleHotkeysCommand", (orig) =>
 				function patchedHandleHotkeysCommand(this: any, ...args: any[]) {
-					const result = orig.apply(this, args as any);
+					const start = this.chatContainer?.children?.length ?? 0;
+					const result = orig.apply(this, args);
+					const api = getCurrentI18n();
+					if (!api) return result;
 					try {
-						const api = getCurrentI18n();
-						if (api) {
-							localizeTextTree(this.chatContainer, api);
-							// /hotkeys emits one big Markdown blob; packs are exact-match maps, so we translate
-							// the Markdown content via substring replacements (safe: this is a core-owned blob).
-							localizeHotkeysMarkdown(this.chatContainer, api);
+						const children = this.chatContainer?.children?.slice(start) ?? [];
+						for (const child of children) {
+							if (child?.constructor?.name !== "ThemedText" && child?.constructor?.name !== "Text") continue;
+							localizeBuiltText(child, "interactive.handleHotkeysCommand", (current, raw) => {
+								if (stripAnsiForMatch(raw).trim() !== "Keyboard Shortcuts") return raw;
+								return raw.replace("Keyboard Shortcuts", tCore(current, "Keyboard Shortcuts"));
+							});
 						}
-					} catch {
-						// ignore
+						localizeHotkeysMarkdown({ children }, api);
+					} catch (error) {
+						probeHook("interactive.handleHotkeysCommand", "unsafe", String(error));
 					}
 					return result;
 				},
+				"interactive.handleHotkeysCommand",
 			);
 
 
@@ -2692,6 +2887,12 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 							else if (name === "ModelSelectorComponent") patchModelSelector(comp);
 							else if (name === "SettingsSelectorComponent") patchSettingsSelector(comp);
 							else if (name === "ScopedModelsSelectorComponent") patchScopedModelsSelector(comp);
+							else if (name === "TreeSelectorComponent") {
+								// The native summary editor opens after the selection callback awaits a choice.
+								patchMethod(comp.treeList, "onSelect", (select) => (...args: any[]) =>
+									treeSelection.run({ mode: this, openSummaryEditor: false },
+										() => select.apply(comp.treeList, args)));
+							}
 							patchRenderableComponent(comp);
 							probeHit("interactive.showSelector", true);
 						} catch {
@@ -2714,30 +2915,30 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 		reasons.push(`interactive-mode patch failed: ${String(e)}`);
 	}
 
-	// Extension prompt components (editor/selector/input) are opened by core
-	// commands such as /bug through their own overlay path, so neither
-	// showSelector nor showExtension* covers them. Patch their render output.
+	// Pi places the keyboard hint third from last in each extension dialog,
+	// followed by a spacer and the bottom border.
 	try {
 		const classes = await getRuntimeExtensionComponentClasses();
 		for (const cls of classes) {
-			const ctorName = cls?.name ?? "component";
-			patchOnce(cls.prototype, `extension_component_render_${ctorName}`, () => {
-				const orig = cls.prototype.render;
-				const patched = function patchedExtensionRender(this: any, width: number) {
+			patchMethod(cls.prototype, "render", (orig) =>
+				function patchedExtensionRender(this: any, width: number) {
 					const api = getCurrentI18n();
-					if (api) {
-						// Translate the un-wrapped source text first: pi-tui wraps long
-						// descriptions across lines, and a phrase split by wrapping
-						// would never match a dictionary entry.
-						localizeSourceTextNodes(this, api);
+					const hint = this.children.at(-3);
+					if (!api || hint?.constructor?.name !== "Text") return orig.call(this, width);
+
+					const exact = getCoreHackPack(api.getLocale())?.exact;
+					const original = hint.text;
+					const actions = / (?:navigate|select|submit|newline|cancel|external editor)(?=\x1b| {2}|$)/g;
+					const translated = original.replace(actions, (action: string) => exact?.[action] ?? action);
+					if (translated === original) return orig.call(this, width);
+					hint.setText(translated);
+					try {
+						return orig.call(this, width);
+					} finally {
+						hint.setText(original);
 					}
-					const lines = orig.call(this, width);
-					if (!api || !Array.isArray(lines)) return lines;
-					return lines.map((l: any) => (typeof l === "string" ? tUiLine(api, l) : l));
-				};
-				(patched as any).__pi_i18n_original__ = orig;
-				cls.prototype.render = patched;
-			});
+				},
+			);
 			patchedAny = true;
 		}
 		if (classes.length === 0) {
@@ -2837,6 +3038,10 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 		reasons.push(`autocomplete patch failed: ${String(e)}`);
 	}
 
+	// Register the bridge before any command lazily translates through it.
+	const templates = getSemanticBridgeTemplates();
+	probeHook("semantic-bridge", templates.length > 0 ? "matched" : "notFound",
+		templates.length > 0 ? `${templates.length} templates` : "no valid templates");
 	state.installed = patchedAny;
 	return patchedAny ? { ok: true } : { ok: false, reason: reasons[0] ?? "no patches applied" };
 }
@@ -2844,6 +3049,7 @@ export async function installCoreHacks(i18n: I18nApi): Promise<{ ok: boolean; re
 export async function uninstallCoreHacks(): Promise<{ ok: boolean; reason?: string }> {
 	const state = getState();
 	if (!state.installed && !state.original?.slashDescs) return { ok: true };
+	state.installed = false;
 
 	let restoredAny = false;
 	const reasons: string[] = [];
@@ -2891,14 +3097,23 @@ export async function uninstallCoreHacks(): Promise<{ ok: boolean; reason?: stri
 			restore(InteractiveMode.prototype, "showWarning");
 			restore(InteractiveMode.prototype, "showError");
 			restore(InteractiveMode.prototype, "addCacheMissNotice");
+			restore(InteractiveMode.prototype, "addCompactionCostNotice");
+			restore(InteractiveMode.prototype, "maybeShowThinkingDropNotice");
+			restore(InteractiveMode.prototype, "renderProjectTrustWarningIfNeeded");
+			restore(InteractiveMode.prototype, "renderInitialMessages");
 			restore(InteractiveMode.prototype, "setExtensionStatus");
 			restore(InteractiveMode.prototype, "showExtensionNotify");
 			restore(InteractiveMode.prototype, "showExtensionSelector");
 			restore(InteractiveMode.prototype, "showExtensionConfirm");
-			restore(InteractiveMode.prototype, "showExtensionInput");
+			restore(InteractiveMode.prototype, "handleImportCommand");
+			restore(InteractiveMode.prototype, "showExtensionEditor");
+			restore(InteractiveMode.prototype, "handleBugCommand");
 			restore(InteractiveMode.prototype, "showExtensionCustom");
 			restore(InteractiveMode.prototype, "handleEvent");
 			restore(InteractiveMode.prototype, "showSelector");
+			restore(InteractiveMode.prototype, "handleHotkeysCommand");
+			restore(InteractiveMode.prototype, "handleNameCommand");
+			restore(InteractiveMode.prototype, "handleSessionCommand");
 		} else {
 			reasons.push("interactive-mode not available");
 		}
@@ -2906,16 +3121,14 @@ export async function uninstallCoreHacks(): Promise<{ ok: boolean; reason?: stri
 		reasons.push(`interactive-mode restore failed: ${String(e)}`);
 	}
 
+	// Selector prototypes are found lazily when a selector is first opened.
+	for (const restoreSelector of state.selectorRestores ?? []) restoreSelector();
+	state.selectorRestores?.clear();
+
 	// Extension prompt component render patches
 	try {
 		const classes = await getRuntimeExtensionComponentClasses();
-		for (const cls of classes) {
-			const orig = (cls?.prototype?.render as any)?.__pi_i18n_original__;
-			if (typeof orig === "function") {
-				cls.prototype.render = orig;
-				restoredAny = true;
-			}
-		}
+		for (const cls of classes) restore(cls.prototype, "render");
 	} catch (e) {
 		reasons.push(`extension component restore failed: ${String(e)}`);
 	}
@@ -2957,7 +3170,6 @@ export async function uninstallCoreHacks(): Promise<{ ok: boolean; reason?: stri
 		reasons.push(`theme.fg restore failed: ${String(e)}`);
 	}
 
-	state.installed = false;
 	state.original = undefined;
 	setSlashDescMode("none");
 
