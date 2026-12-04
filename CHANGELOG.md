@@ -4,6 +4,12 @@ This project follows the basic format of [Keep a Changelog](https://keepachangel
 
 For new releases, use headings in the format `## [x.y.z] - YYYY-MM-DD`. When an entry can be linked unambiguously to a GitHub issue, append `(#xx)`. Historical entries keep their original heading format.
 
+## [Unreleased]
+
+### Fixed
+
+- Both READMEs now state the real default of the think localization switch: the feature is on by default (since 0.2.2), and `/lang think off` disables it for the current session only.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
