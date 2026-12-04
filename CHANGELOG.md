@@ -4,7 +4,7 @@ This project follows the basic format of [Keep a Changelog](https://keepachangel
 
 For new releases, use headings in the format `## [x.y.z] - YYYY-MM-DD`. When an entry can be linked unambiguously to a GitHub issue, append `(#xx)`. Historical entries keep their original heading format.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-04
 
 ### Fixed
 
