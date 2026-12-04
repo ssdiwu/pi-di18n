@@ -4,6 +4,23 @@ This project follows the basic format of [Keep a Changelog](https://keepachangel
 
 For new releases, use headings in the format `## [x.y.z] - YYYY-MM-DD`. When an entry can be linked unambiguously to a GitHub issue, append `(#xx)`. Historical entries keep their original heading format.
 
+## [0.3.0] - 2026-12-04
+
+### Added
+- German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Simplified Chinese, and Traditional Chinese gain translations for Pi 1.8.0 notification settings, theme selection, login status, model refresh, sessions, branch summaries, and diagnostics copy.
+
+### Changed
+- Raised the compatibility baseline to Pi 1.8.0; the eight non-English UI packs drop outdated wording for settings, login, thinking level, and keybinding hints.
+- Updated the Shell command and `grep`/`find` glob argument descriptions across the 12 thinking languages.
+
+### Fixed
+- Pi 1.8.0's error and warning prefixes, the `/hotkeys` heading, and two standalone cancel actions now show localized copy.
+- Kept `/resume` session titles and opening lines, `/tree` previews, and extension dialog copy, editable text, options, notification bodies, and status text verbatim.
+- Localized `/name` naming and lookup results, `/session` titles and session field names, and the built-in `/import` confirmation heading, questions, and failure notices.
+- Localized `/hotkeys` sections and table headers, extension selection and confirmation key hints, `/session` cache-billing and warming fields, and `/import` cancel and success notices.
+- Traditional Chinese UI now shows complete translations for the bug-report cancel notice, the empty named-session state, and the model-details loading hint.
+- With `/lang hacks` off, `/name`, `/session`, and selectors use Pi's original text; turning it back on restores translation.
+
 ## [0.2.6] - 2026-11-29
 
 ### Security
