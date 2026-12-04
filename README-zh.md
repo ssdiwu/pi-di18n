@@ -96,7 +96,7 @@ pi -ne -e /absolute/path/to/pi-di18n/index.ts --offline
 /lang think on
 ```
 
-该功能默认关闭。开启后按三层查询：
+该功能默认开启，全局默认记录在 `think.json` 的 `enabled`；`/lang think off` 只关闭当前会话。开启后按三层查询：
 
 1. 随包预制 baseline；
 2. 带英文原文失效比对的本地缓存；

@@ -4,6 +4,11 @@
 
 新发布使用 `## [x.y.z] - YYYY-MM-DD` 格式的标题；条目可唯一对应 GitHub issue 时，在末尾附 `(#xx)`。历史条目保留原有标题格式。
 
+## [Unreleased]
+
+### Fixed
+- 两版 README 的 `/lang think` 默认态改为与实现一致：该功能默认开启（0.2.2 起即如此），`/lang think off` 只关闭当前会话。
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

@@ -116,7 +116,7 @@ If summary generation reports `Unsupported parameter: prompt_cache_options`, ver
 /lang think on
 ```
 
-The feature is off by default. When enabled, it uses a three-layer lookup:
+The feature is on by default; the global default lives in `think.json`'s `enabled` field, and `/lang think off` disables it for the current session only. When enabled, it uses a three-layer lookup:
 
 1. prefilled baseline translations shipped with the package;
 2. local cache with English-source invalidation;
